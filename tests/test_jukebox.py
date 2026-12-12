@@ -427,3 +427,42 @@ async def test_airplay_mode_rejected_without_owntone(make_box: Callable[..., Any
     box = await make_box()
     with pytest.raises(JukeboxError, match="not configured"):
         await box.set_output_mode("airplay")
+
+
+async def test_picking_speakers_after_switching_to_airplay_starts_the_current_song(
+    make_box: Callable[..., Any], fake_yt: FakeYouTube, fake_owntone: FakeOwnTone
+) -> None:
+    """Regression: switching to AirPlay before ticking any speaker held the current
+    song, and ticking a speaker afterwards never sent it to OwnTone, because kick()
+    returned early whenever a song was current. Silence until the next song.
+    """
+    box = await make_box(owntone=fake_owntone)
+    ot = box.owntone
+    assert ot is not None
+    await with_speaker(box)
+    await box.add(MOM, fake_yt.catalog[vid(1)])
+    await settle()
+    box.test_mono.advance(40)
+    await ot.refresh_devices()
+    await box.set_output_mode("airplay")  # no speakers ticked yet
+    await settle()
+    assert ("POST", "/api/queue/items/add") not in fake_owntone.calls
+    assert "No AirPlay speakers selected" in box.status()[1]
+
+    await ot.select(["11"])
+    await box.kick()  # what the web handler and the device-change hook do
+    await settle()
+    assert box.now is not None and box.now.video_id == vid(1)
+    assert fake_owntone.calls.count(("POST", "/api/queue/items/add")) == 1
+    assert fake_owntone.queue[0].startswith(f"http://yofun:8081/internal/audio/{vid(1)}.m4a")
+    assert box.position() == pytest.approx(40)
+
+    # Further kicks (device polls, votes) must not restart a song OwnTone already has,
+    # including one that just ended and is still being reported.
+    fake_owntone.state, fake_owntone.progress_ms = "play", 179_000
+    await ot.poll_once()
+    await box.kick()
+    fake_owntone.state = "stop"
+    await box.kick()
+    await settle()
+    assert fake_owntone.calls.count(("POST", "/api/queue/items/add")) == 1

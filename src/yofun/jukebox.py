@@ -407,6 +407,12 @@ class Jukebox:
         ranked = self._ranked()
         for row in ranked[:PREFETCH_DEPTH]:
             self.cache.ensure(row["video_id"])
+        if self.now is not None and not self.paused and self._airplay_missing_current():
+            # AirPlay became ready (speakers ticked, OwnTone back) while a song was
+            # current but never handed over: start it where it stands.
+            await self._play_current()
+            self.hub.changed()
+            return
         if self.now is not None or self.paused:
             return
         if not ranked and self.cfg.autodj and self.db.get_setting("autodj", "1") == "1":
@@ -431,6 +437,16 @@ class Jukebox:
         self._freeze(0.0)
         await self._play_current()
         self.hub.changed()
+
+    def _airplay_missing_current(self) -> bool:
+        ot = self.owntone
+        return (
+            self.now is not None
+            and self.output_mode == "airplay"
+            and ot is not None
+            and ot.ready()
+            and ot.handed_seq != self.now.seq
+        )
 
     async def _play_current(self) -> None:
         now = self.now

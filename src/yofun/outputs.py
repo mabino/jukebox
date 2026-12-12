@@ -189,6 +189,9 @@ class OwnToneOutput:
     reachable: bool = False
     last_error: str = ""
     _playing: _Playing | None = None
+    # The song OwnTone was last handed and not told to stop. Unlike _playing it
+    # survives a natural end, so a kick racing the end report can't replay it.
+    handed_seq: int | None = None
     _task: asyncio.Task[None] | None = None
     _op_lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     _background: set[asyncio.Task[None]] = field(default_factory=set)
@@ -233,6 +236,7 @@ class OwnToneOutput:
                 params={"uris": url, "clear": "true", "playback": "start"},
             )
             self._playing = _Playing(req=req, started_at=self.clock())
+            self.handed_seq = req.seq
         if req.position_s >= 2:
             task = asyncio.create_task(self._seek_when_playing(req.seq, req.position_s))
             self._background.add(task)  # keep a reference so it isn't garbage-collected
@@ -243,11 +247,13 @@ class OwnToneOutput:
         # URL streams loses track of progress), so pausing is a stop.
         async with self._op_lock:
             self._playing = None
+            self.handed_seq = None
             await self._put("/api/player/stop")
 
     async def stop(self) -> None:
         async with self._op_lock:
             self._playing = None
+            self.handed_seq = None
             with contextlib.suppress(httpx.HTTPError):
                 await self._put("/api/player/stop")
                 await self._put("/api/queue/clear")
