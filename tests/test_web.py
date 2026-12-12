@@ -16,6 +16,7 @@ import uvicorn
 from jukebox.config import Config
 from jukebox.outputs import sign_audio
 from jukebox.web import Services, build_services, create_app, create_internal_app
+from jukebox.youtube import VideoInfo
 
 from .conftest import FakeOwnTone, FakeYouTube, settle, vid
 
@@ -157,6 +158,24 @@ async def test_search_add_vote_flow(client: httpx.AsyncClient, fake_yt: FakeYouT
         "/api/search", params={"q": "https://youtu.be/zzzzzzzzzzz"}, headers=MEMBER
     )
     assert r.status_code == 502 and "unavailable" in r.json()["error"]
+
+
+async def test_search_hides_compilations_and_overlong_videos(
+    client: httpx.AsyncClient, fake_yt: FakeYouTube
+) -> None:
+    """Regression: an artist search listed "Greatest Hits Full Album" and other
+    long mixes, which can't be queued (over the length limit) and aren't songs."""
+    fake_yt.catalog = {
+        vid(1): VideoInfo(vid(1), "Band - Song (Official Video)", "Band", 200),
+        vid(2): VideoInfo(vid(2), "BAND ~ Greatest Hits Full Album 2024", "Fan", 1785),
+        vid(3): VideoInfo(vid(3), "Band Playlist - best songs", "Fan", 600),
+        vid(4): VideoInfo(vid(4), "Band documentary", "TV", 5321),
+        vid(5): VideoInfo(vid(5), "Band - Song (Club Remix)", "Band", 260),
+        vid(6): VideoInfo(vid(6), "2 Hours Non-Stop Band", "Fan", 700),
+        vid(7): VideoInfo(vid(7), "Band live now", "Band", 0, is_live=True),
+    }
+    r = await client.get("/api/search", params={"q": "band"}, headers=MEMBER)
+    assert [x["video_id"] for x in r.json()["results"]] == [vid(1), vid(5)]
 
 
 async def test_bad_input_rejected(client: httpx.AsyncClient) -> None:

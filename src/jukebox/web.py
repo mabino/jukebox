@@ -38,6 +38,7 @@ from .youtube import (
     YouTubeClient,
     YouTubeError,
     YtDlpClient,
+    is_single_song,
     parse_extractor_args,
     parse_video_id,
 )
@@ -337,11 +338,11 @@ def create_app(services: Services, *, manage_lifecycle: bool = True) -> FastAPI:
         hit = search_cache.get(key)
         if hit and hit[0] > time.monotonic():
             return {"results": hit[1]}
-        results = [
-            i.as_dict()
-            for i in await services.jukebox.yt.search(q, cfg.search_results)
-            if not i.is_live
-        ]
+        # Ask for extra so dropping compilations and over-long videos still
+        # leaves a full page of songs.
+        found = await services.jukebox.yt.search(q, cfg.search_results * 2)
+        max_s = cfg.max_minutes * 60
+        results = [i.as_dict() for i in found if is_single_song(i, max_s)][: cfg.search_results]
         if len(search_cache) > 500:
             search_cache.clear()
         search_cache[key] = (time.monotonic() + 600, results)
