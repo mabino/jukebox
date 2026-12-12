@@ -63,3 +63,24 @@ def test_adoption_never_overwrites_an_existing_database(tmp_path: Path) -> None:
     (tmp_path / "jukebox.sqlite").write_bytes(b"new")
     assert not adopt_legacy_db(tmp_path / "jukebox.sqlite")
     assert (tmp_path / "jukebox.sqlite").read_bytes() == b"new"
+
+
+def test_upgrade_from_v1_keeps_votes_as_upvotes(tmp_path: Path) -> None:
+    """002 adds votes.value; votes cast before it existed must count as +1."""
+    path = tmp_path / "v1.sqlite"
+    db = Database(path)
+    version, name, sql = migrations()[0]
+    db.schema_version()  # creates schema_migrations
+    db.conn.executescript(sql)
+    db.run(
+        "INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, 0)",
+        (version, name),
+    )
+    db.run("INSERT INTO tracks (video_id, title, created_at) VALUES ('abcdefghijk', 't', 1)")
+    db.run(
+        "INSERT INTO queue_items (video_id, added_by, added_at, status) "
+        "VALUES ('abcdefghijk', 'a@x', 1, 'queued')"
+    )
+    db.run("INSERT INTO votes (item_id, email) VALUES (1, 'a@x')")
+    assert db.migrate() == ["002_downvotes.sql"]
+    assert db.one("SELECT value FROM votes")["value"] == 1  # type: ignore[index]

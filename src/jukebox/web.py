@@ -19,7 +19,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -89,7 +89,7 @@ class AddBody(BaseModel):
 
 
 class VoteBody(BaseModel):
-    up: bool = True
+    value: Literal[-1, 0, 1]
 
 
 class NicknameBody(BaseModel):
@@ -361,7 +361,7 @@ def create_app(services: Services, *, manage_lifecycle: bool = True) -> FastAPI:
     @app.post("/api/queue/{item_id}/vote")
     async def vote(item_id: int, body: VoteBody, me: Me) -> dict[str, bool]:
         limited(write_limit, me)
-        jukebox.vote(me.email, item_id, body.up)
+        jukebox.vote(me.email, item_id, body.value)
         return {"ok": True}
 
     @app.delete("/api/queue/{item_id}")

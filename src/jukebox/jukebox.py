@@ -2,8 +2,10 @@
 
 Rules (also shown in the app's help):
 - Anyone can add a song; adding a song that is already queued votes for it.
-- The queue is ordered by votes, then by who asked first. Auto-DJ picks (from
-  songs the family played before) always sit behind requests.
+- Each person votes a queued song up or down (one vote each). The queue is
+  ordered by score (ups minus downs), then by who asked first. You can't vote
+  down your own request; remove it instead. Auto-DJ picks (from songs the
+  family played before) always sit behind requests.
 - The person who added the playing song, or an admin, can skip it at once.
   Everyone else votes to skip; half the people active in the last 10 minutes
   (rounded up) skips it.
@@ -229,8 +231,10 @@ class Jukebox:
                 (info.video_id,),
             )
             if existing:
+                # Asking for it again is an upvote, even over an earlier downvote.
                 self.db.run(
-                    "INSERT OR IGNORE INTO votes (item_id, email) VALUES (?, ?)",
+                    "INSERT INTO votes (item_id, email, value) VALUES (?, ?, 1) "
+                    "ON CONFLICT (item_id, email) DO UPDATE SET value = 1",
                     (existing["id"], email),
                 )
                 result = {"item_id": existing["id"], "already_queued": True}
@@ -283,18 +287,26 @@ class Jukebox:
             return None
         return VideoInfo(row["video_id"], row["title"], row["channel"], int(row["duration_s"]))
 
-    def vote(self, email: str, item_id: int, up: bool) -> None:
+    def vote(self, email: str, item_id: int, value: int) -> None:
+        """Set this person's vote on a queued song: 1 up, -1 down, 0 none."""
+        if value not in (-1, 0, 1):
+            raise JukeboxError("vote must be -1, 0 or 1", 422)
         self.touch(email)
         item = self._queued_item(item_id)
-        if up:
+        mine = item["added_by"] == email
+        if value == -1 and mine:
+            raise JukeboxError("That's your request: remove it instead of voting it down.", 409)
+        if value:
             self.db.run(
-                "INSERT OR IGNORE INTO votes (item_id, email) VALUES (?, ?)", (item_id, email)
+                "INSERT INTO votes (item_id, email, value) VALUES (?, ?, ?) "
+                "ON CONFLICT (item_id, email) DO UPDATE SET value = excluded.value",
+                (item_id, email, value),
             )
         else:
             self.db.run("DELETE FROM votes WHERE item_id = ? AND email = ?", (item_id, email))
             left = self.db.one("SELECT COUNT(*) AS n FROM votes WHERE item_id = ?", (item_id,))
             # Taking back the only vote on your own request withdraws it.
-            if item["added_by"] == email and left and int(left["n"]) == 0:
+            if mine and left and int(left["n"]) == 0:
                 self._set_status(item_id, "removed")
         self.hub.changed()
 
@@ -391,10 +403,12 @@ class Jukebox:
     def _ranked(self) -> list[sqlite3.Row]:
         return self.db.all(
             "SELECT q.id, q.video_id, q.added_by, q.added_at, t.cache_status, t.duration_s, "
-            "  (SELECT COUNT(*) FROM votes v WHERE v.item_id = q.id) AS votes "
+            "  (SELECT COALESCE(SUM(v.value), 0) FROM votes v WHERE v.item_id = q.id) AS score, "
+            "  (SELECT COUNT(*) FROM votes v WHERE v.item_id = q.id AND v.value > 0) AS ups, "
+            "  (SELECT COUNT(*) FROM votes v WHERE v.item_id = q.id AND v.value < 0) AS downs "
             "FROM queue_items q JOIN tracks t ON t.video_id = q.video_id "
             "WHERE q.status = 'queued' "
-            "ORDER BY (q.added_by = ?) ASC, votes DESC, q.added_at ASC, q.id ASC",
+            "ORDER BY (q.added_by = ?) ASC, score DESC, q.added_at ASC, q.id ASC",
             (AUTODJ,),
         )
 
@@ -673,8 +687,8 @@ class Jukebox:
                     "can_skip_now": is_admin or row["added_by"] == email,
                 }
         my_votes = {
-            int(r["item_id"])
-            for r in self.db.all("SELECT item_id FROM votes WHERE email = ?", (email,))
+            int(r["item_id"]): int(r["value"])
+            for r in self.db.all("SELECT item_id, value FROM votes WHERE email = ?", (email,))
         }
         queue = []
         for r in self._ranked():
@@ -692,8 +706,10 @@ class Jukebox:
                     "added_by": names.get(r["added_by"], display_name(r["added_by"], None)),
                     "mine": r["added_by"] == email,
                     "is_autodj": r["added_by"] == AUTODJ,
-                    "votes": r["votes"],
-                    "i_voted": int(r["id"]) in my_votes,
+                    "score": r["score"],
+                    "ups": r["ups"],
+                    "downs": r["downs"],
+                    "my_vote": my_votes.get(int(r["id"]), 0),
                     "ready": r["cache_status"] == "ready",
                     "can_remove": is_admin or r["added_by"] in (email, AUTODJ),
                 }

@@ -149,7 +149,13 @@ async def test_search_add_vote_flow(client: httpx.AsyncClient, fake_yt: FakeYouT
     r = await client.post("/api/queue", headers=ADMIN | JSON, json={"video_id": first["video_id"]})
     assert r.json() == {"item_id": item, "already_queued": True}
     queue = (await client.get("/api/state", headers=MEMBER)).json()["queue"]
-    assert queue[0]["votes"] == 2 and queue[0]["mine"]
+    assert queue[0]["score"] == 2 and queue[0]["mine"]
+    r = await client.post(f"/api/queue/{item}/vote", headers=ADMIN | JSON, json={"value": -1})
+    assert r.status_code == 200
+    r = await client.post(f"/api/queue/{item}/vote", headers=ADMIN | JSON, json={"value": 2})
+    assert r.status_code == 422
+    queue = (await client.get("/api/state", headers=ADMIN)).json()["queue"]
+    assert (queue[0]["score"], queue[0]["my_vote"]) == (0, -1)
 
     # A pasted link is looked up directly.
     r = await client.get("/api/search", params={"q": f"https://youtu.be/{vid(5)}"}, headers=MEMBER)

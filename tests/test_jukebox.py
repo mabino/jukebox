@@ -84,12 +84,12 @@ async def test_votes_rank_the_queue(make_box: Callable[..., Any], fake_yt: FakeY
         await box.add(MOM, fake_yt.catalog[vid(n)])
         box.test_clock.advance(1)
     items = {q["title"]: q["item_id"] for q in box.state_for(MOM, False)["queue"]}
-    box.vote(DAD, items["Song 3"], up=True)
-    box.vote(KID, items["Song 3"], up=True)
-    box.vote(DAD, items["Song 2"], up=True)
+    box.vote(DAD, items["Song 3"], 1)
+    box.vote(KID, items["Song 3"], 1)
+    box.vote(DAD, items["Song 2"], 1)
     assert queue_titles(box) == ["Song 3", "Song 2", "Song 1"]
     # Ties fall back to who asked first.
-    box.vote(KID, items["Song 1"], up=True)
+    box.vote(KID, items["Song 1"], 1)
     assert queue_titles(box) == ["Song 3", "Song 1", "Song 2"]
 
 
@@ -101,7 +101,7 @@ async def test_adding_a_queued_song_votes_for_it(
     again = await box.add(DAD, fake_yt.catalog[vid(1)])
     assert again == {"item_id": first["item_id"], "already_queued": True}
     q = box.state_for(DAD, False)["queue"]
-    assert len(q) == 1 and q[0]["votes"] == 2 and q[0]["i_voted"]
+    assert len(q) == 1 and q[0]["score"] == 2 and q[0]["my_vote"] == 1
 
 
 async def test_withdrawing_your_only_vote_removes_your_request(
@@ -109,8 +109,44 @@ async def test_withdrawing_your_only_vote_removes_your_request(
 ) -> None:
     box = await make_box()
     item = (await box.add(KID, fake_yt.catalog[vid(1)]))["item_id"]
-    box.vote(KID, item, up=False)
+    box.vote(KID, item, 0)
     assert queue_titles(box) == []
+
+
+async def test_downvotes_sink_songs_and_votes_can_change(
+    make_box: Callable[..., Any], fake_yt: FakeYouTube
+) -> None:
+    box = await make_box()
+    for n in (1, 2, 3):
+        await box.add(MOM, fake_yt.catalog[vid(n)])
+        box.test_clock.advance(1)
+    items = {q["title"]: q["item_id"] for q in box.state_for(MOM, False)["queue"]}
+    box.vote(DAD, items["Song 1"], -1)
+    box.vote(KID, items["Song 1"], -1)
+    assert queue_titles(box) == ["Song 2", "Song 3", "Song 1"]
+    row = next(q for q in box.state_for(DAD, False)["queue"] if q["title"] == "Song 1")
+    assert (row["score"], row["ups"], row["downs"], row["my_vote"]) == (-1, 1, 2, -1)
+
+    box.vote(DAD, items["Song 1"], 1)  # changed their mind: one vote each, never two
+    box.vote(KID, items["Song 1"], 0)
+    assert queue_titles(box) == ["Song 1", "Song 2", "Song 3"]
+    row = box.state_for(DAD, False)["queue"][0]
+    assert (row["score"], row["ups"], row["downs"], row["my_vote"]) == (2, 2, 0, 1)
+
+    # Re-adding a song you voted down counts as wanting it.
+    box.vote(KID, items["Song 3"], -1)
+    await box.add(KID, fake_yt.catalog[vid(3)])
+    row = next(q for q in box.state_for(KID, False)["queue"] if q["title"] == "Song 3")
+    assert (row["score"], row["my_vote"]) == (2, 1)
+
+
+async def test_you_cannot_vote_down_your_own_request(
+    make_box: Callable[..., Any], fake_yt: FakeYouTube
+) -> None:
+    box = await make_box()
+    item = (await box.add(KID, fake_yt.catalog[vid(1)]))["item_id"]
+    with pytest.raises(JukeboxError, match="remove it instead"):
+        box.vote(KID, item, -1)
 
 
 async def test_limits(make_box: Callable[..., Any], fake_yt: FakeYouTube) -> None:
