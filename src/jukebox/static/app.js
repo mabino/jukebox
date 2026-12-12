@@ -1,10 +1,10 @@
-// jukebox client: renders the shared state pushed over SSE, and, on the device
+// Jukebox client: renders the shared state pushed over SSE, and, on the device
 // chosen as the speaker, plays the audio that state describes.
 
 const $ = (id) => document.getElementById(id);
 let state = null;
 let stateAt = 0;
-let queuedIds = new Set();
+let queuedIds = new Map(); // video_id -> my vote (-1, 0, 1) for songs queued or playing
 
 // ------------------------------------------------------------------ helpers
 
@@ -71,11 +71,42 @@ function row(opts) {
   return li;
 }
 
-function button(label, onClick, cls = "btn small") {
+const SVG = "http://www.w3.org/2000/svg";
+function icon(name) {
+  const svg = document.createElementNS(SVG, "svg");
+  svg.setAttribute("class", "i");
+  svg.setAttribute("aria-hidden", "true");
+  const use = document.createElementNS(SVG, "use");
+  use.setAttribute("href", `#i-${name}`);
+  svg.append(use);
+  return svg;
+}
+
+function setIcon(el, name) {
+  el.querySelector("use").setAttribute("href", `#i-${name}`);
+}
+
+// An icon-only button: the label goes to aria-label and the tooltip.
+function iconButton(name, label, onClick, cls = "round small") {
   const b = document.createElement("button");
   b.type = "button";
   b.className = cls;
-  b.textContent = label;
+  b.append(icon(name));
+  b.setAttribute("aria-label", label);
+  b.title = label;
+  b.addEventListener("click", async () => {
+    b.disabled = true;
+    try { await onClick(); } catch (e) { toast(e.message); } finally { b.disabled = false; }
+  });
+  return b;
+}
+
+function button(label, onClick, cls = "btn small", iconName = "") {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.className = cls;
+  if (iconName) b.append(icon(iconName));
+  b.append(label);
   b.addEventListener("click", async () => {
     b.disabled = true;
     try { await onClick(); } catch (e) { toast(e.message); } finally { b.disabled = false; }
@@ -105,6 +136,7 @@ function render() {
   // Now playing
   const now = state.now;
   $("status").textContent = statusLine();
+  $("now").classList.toggle("playing", Boolean(now) && state.status === "playing");
   $("now-art").hidden = !now;
   if (now) {
     if ($("now-art").getAttribute("src") !== now.thumbnail) $("now-art").src = now.thumbnail;
@@ -118,26 +150,38 @@ function render() {
   }
   tick();
 
+  // Transport: skip for everyone (a vote unless it's yours), play/pause for admins.
   const skip = $("skip");
+  const badge = $("skip-badge");
   skip.hidden = !now;
   if (now) {
+    let label;
     if (now.can_skip_now) {
-      skip.textContent = "Skip";
+      label = "Skip this song";
+      badge.hidden = true;
       skip.disabled = false;
+      skip.removeAttribute("aria-pressed");
     } else {
-      skip.textContent = now.i_voted_skip
-        ? `Skip vote counted (${now.skip_votes}/${now.skip_needed})`
-        : `Vote to skip (${now.skip_votes}/${now.skip_needed})`;
+      label = now.i_voted_skip
+        ? `You voted to skip (${now.skip_votes} of ${now.skip_needed})`
+        : `Vote to skip (${now.skip_votes} of ${now.skip_needed} needed)`;
+      badge.textContent = `${now.skip_votes}/${now.skip_needed}`;
+      badge.hidden = false;
       skip.disabled = now.i_voted_skip;
+      skip.setAttribute("aria-pressed", String(now.i_voted_skip));
     }
+    skip.setAttribute("aria-label", label);
+    skip.title = label;
   }
   const pause = $("pause");
   pause.hidden = !me.is_admin;
-  pause.textContent = state.paused ? "Play" : "Pause";
+  setIcon(pause, state.paused ? "play" : "pause");
+  pause.setAttribute("aria-label", state.paused ? "Play" : "Pause");
+  pause.title = state.paused ? "Play" : "Pause";
 
   // Queue
-  queuedIds = new Set(state.queue.map((q) => q.video_id));
-  if (now) queuedIds.add(now.video_id);
+  queuedIds = new Map(state.queue.map((q) => [q.video_id, q.my_vote]));
+  if (now) queuedIds.set(now.video_id, 1);
   const list = $("queue");
   list.replaceChildren(...state.queue.map(queueRow));
   $("queue-empty").hidden = state.queue.length > 0;
@@ -154,25 +198,50 @@ function statusLine() {
   return state.status_text || state.status;
 }
 
+function voter(q) {
+  const box = document.createElement("div");
+  box.className = "voter";
+  const send = async (value) => {
+    try { await api("POST", `/api/queue/${q.item_id}/vote`, { value }); } catch (e) { toast(e.message); }
+  };
+  const up = document.createElement("button");
+  up.type = "button";
+  up.className = "up";
+  up.append(icon("up"));
+  up.setAttribute("aria-pressed", String(q.my_vote === 1));
+  up.setAttribute("aria-label", q.my_vote === 1 ? "Take back your upvote" : "Vote up");
+  up.title = up.getAttribute("aria-label");
+  up.addEventListener("click", () => send(q.my_vote === 1 ? 0 : 1));
+
+  const score = document.createElement("span");
+  score.className = `score${q.score > 0 ? " pos" : q.score < 0 ? " neg" : ""}`;
+  score.textContent = q.score > 0 ? `+${q.score}` : String(q.score);
+  score.title = `${q.ups} up · ${q.downs} down`;
+  score.setAttribute("aria-label", `Score ${q.score}: ${q.ups} up, ${q.downs} down`);
+
+  const down = document.createElement("button");
+  down.type = "button";
+  down.className = "down";
+  down.append(icon("down"));
+  down.setAttribute("aria-pressed", String(q.my_vote === -1));
+  if (q.mine) {
+    down.disabled = true;
+    down.setAttribute("aria-label", "Your request: remove it instead");
+  } else {
+    down.setAttribute("aria-label", q.my_vote === -1 ? "Take back your downvote" : "Vote down");
+    down.addEventListener("click", () => send(q.my_vote === -1 ? 0 : -1));
+  }
+  down.title = down.getAttribute("aria-label");
+  box.append(up, score, down);
+  return box;
+}
+
 function queueRow(q) {
-  const vote = document.createElement("button");
-  vote.type = "button";
-  vote.className = "vote";
-  vote.setAttribute("aria-pressed", String(q.i_voted));
-  vote.setAttribute("aria-label", q.i_voted ? "Remove your vote" : "Vote for this song");
-  const arrow = document.createElement("span");
-  arrow.textContent = "▲";
-  const n = document.createElement("span");
-  n.className = "n";
-  n.textContent = q.votes;
-  vote.append(arrow, n);
-  vote.addEventListener("click", async () => {
-    try { await api("POST", `/api/queue/${q.item_id}/vote`, { up: !q.i_voted }); } catch (e) { toast(e.message); }
-  });
-  const actions = [vote];
+  const actions = [voter(q)];
   if (q.can_remove) {
-    actions.push(button("✕", async () => { await api("DELETE", `/api/queue/${q.item_id}`); }, "btn ghost small"));
-    actions.at(-1).setAttribute("aria-label", "Remove from queue");
+    actions.push(iconButton("close", "Remove from queue", async () => {
+      await api("DELETE", `/api/queue/${q.item_id}`);
+    }, "icon-btn"));
   }
   const tags = [];
   if (q.is_autodj) tags.push("auto-dj");
@@ -245,14 +314,16 @@ function renderResults() {
 
 function resultRow(r) {
   const tooLong = state && r.duration_s > state.settings.max_minutes * 60;
-  const add = button(addLabel(r), async () => {
+  const add = iconButton("plus", "Add to the queue", async () => {
     const res = await api("POST", "/api/queue", { video_id: r.video_id });
-    toast(res.already_queued ? "Already queued: your vote was added." : "Added to the queue!");
-  });
+    toast(res.already_queued ? "Already queued: you voted it up." : "Added to the queue!");
+  }, "round accent");
   add.dataset.videoId = r.video_id;
+  styleAddButton(add);
   if (tooLong) {
     add.disabled = true;
     add.title = `Longer than ${state.settings.max_minutes} minutes`;
+    add.setAttribute("aria-label", add.title);
   }
   return row({
     thumbnail: r.thumbnail,
@@ -263,13 +334,25 @@ function resultRow(r) {
   });
 }
 
-function addLabel(r) {
-  return queuedIds.has(r.video_id) ? "Vote" : "Add";
+// + adds a song; for a queued song it becomes an upvote, and a check once you have.
+function styleAddButton(b) {
+  const id = b.dataset.videoId;
+  let name = "plus";
+  let label = "Add to the queue";
+  if (queuedIds.has(id)) {
+    const voted = queuedIds.get(id) === 1;
+    name = voted ? "check" : "up";
+    label = voted ? "Queued, with your vote" : "Already queued: vote it up";
+  }
+  setIcon(b, name);
+  b.setAttribute("aria-label", label);
+  b.title = label;
+  b.classList.toggle("accent", name !== "check");
 }
 
 function refreshResultButtons() {
   for (const b of $("results").querySelectorAll("button[data-video-id]")) {
-    b.textContent = queuedIds.has(b.dataset.videoId) ? "Vote" : "Add";
+    if (!b.title.startsWith("Longer than")) styleAddButton(b);
   }
 }
 
@@ -284,17 +367,24 @@ $("history").closest("details").addEventListener("toggle", async (ev) => {
 });
 
 function historyRow(h) {
-  const actions = [button("Add", async () => {
+  const actions = [iconButton("plus", "Add to the queue again", async () => {
     await api("POST", "/api/queue", { video_id: h.video_id });
     toast("Added to the queue!");
-  })];
+  }, "round small accent")];
   if (state?.me.is_admin) {
-    const label = h.autodj_banned ? "Allow auto-DJ" : "No auto-DJ";
-    actions.push(button(label, async () => {
+    const ban = iconButton("block", "", async () => {
       await api("POST", `/api/tracks/${h.video_id}/autodj`, { enabled: h.autodj_banned });
       h.autodj_banned = !h.autodj_banned;
-      actions[1].textContent = h.autodj_banned ? "Allow auto-DJ" : "No auto-DJ";
-    }, "btn ghost small"));
+      label();
+    }, "icon-btn");
+    const label = () => {
+      const text = h.autodj_banned ? "Let auto-DJ play this again" : "Keep auto-DJ from playing this";
+      ban.setAttribute("aria-label", text);
+      ban.title = text;
+      ban.setAttribute("aria-pressed", String(h.autodj_banned));
+    };
+    label();
+    actions.push(ban);
   }
   return row({
     thumbnail: h.thumbnail,
@@ -370,12 +460,12 @@ function deviceRow(d) {
   });
   li.append(label, vol);
   if (d.needs_pin) {
-    li.append(button("Enter PIN", async () => {
+    li.append(button("PIN", async () => {
       const pin = prompt(`Enter the 4-digit code shown on ${d.name}`);
       if (!pin) return;
       await api("POST", `/api/output/airplay/${encodeURIComponent(d.id)}/pin`, { pin: pin.trim() });
       toast("PIN sent.");
-    }, "btn ghost small"));
+    }, "btn ghost small", "lock"));
   }
   return li;
 }
