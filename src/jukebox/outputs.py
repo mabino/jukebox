@@ -169,7 +169,7 @@ class AirplayDevice:
 @dataclass
 class OwnToneOutput:
     """Drives OwnTone's JSON API. OwnTone handles mDNS discovery and keeps every
-    selected AirPlay speaker in sync; yofun hands it one signed HTTP URL per
+    selected AirPlay speaker in sync; jukebox hands it one signed HTTP URL per
     track and polls the player to learn when the track ends.
     """
 

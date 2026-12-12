@@ -1,17 +1,17 @@
-# End-to-end: the real yofun image driving real OwnTone, with a fifo "speaker".
+# End-to-end: the real jukebox image driving real OwnTone, with a fifo "speaker".
 # Run via `make e2e` (scripts/e2e.sh). Mirrors the homelab hardening and network
-# split: front (gateway <-> yofun), audio (yofun <-> OwnTone), lan (OwnTone's
+# split: front (gateway <-> jukebox), audio (jukebox <-> OwnTone), lan (OwnTone's
 # LAN side, where untrusted devices live).
-name: yofun-e2e
+name: jukebox-e2e
 services:
   volume-init:
     image: alpine:3.21
     command: ["sh", "-c", "chown 1000:1000 /data /owntone-cache"]
     volumes:
-      - yofun_data:/data
+      - jukebox_data:/data
       - owntone_cache:/owntone-cache
 
-  yofun:
+  jukebox:
     build: ../..
     depends_on:
       volume-init:
@@ -19,17 +19,17 @@ services:
     environment:
       # Production auth path: the e2e client sends the gateway's identity headers,
       # and arrives from the front network's gateway address (trusted below).
-      YOFUN_AUTH_MODE: headers
-      YOFUN_OWNTONE_URL: http://owntone:3689
-      YOFUN_AUDIO_BASE_URL: http://yofun:8081
-      YOFUN_TRUSTED_PROXIES: 10.77.10.0/28
-      YOFUN_SPONSORBLOCK: "off"
+      JUKEBOX_AUTH_MODE: headers
+      JUKEBOX_OWNTONE_URL: http://owntone:3689
+      JUKEBOX_AUDIO_BASE_URL: http://jukebox:8081
+      JUKEBOX_TRUSTED_PROXIES: 10.77.10.0/28
+      JUKEBOX_SPONSORBLOCK: "off"
     read_only: true
     tmpfs: ["/tmp:mode=1777,size=64m"]
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     volumes:
-      - yofun_data:/data
+      - jukebox_data:/data
       - ../fixtures:/fixtures:ro
     ports:
       - "127.0.0.1:18080:8080"
@@ -65,7 +65,7 @@ services:
     networks: [lan]
 
 volumes:
-  yofun_data:
+  jukebox_data:
   owntone_cache:
 
 networks:

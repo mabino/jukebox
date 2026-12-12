@@ -3,7 +3,7 @@
 Used by the end-to-end test (CI runners cannot rely on reaching YouTube), and
 handy for pre-loading a song by hand:
 
-    python -m yofun.importfile song.m4a <11-char-id> "Title" "Artist"
+    python -m jukebox.importfile song.m4a <11-char-id> "Title" "Artist"
 """
 
 from __future__ import annotations

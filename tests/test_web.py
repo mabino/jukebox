@@ -13,13 +13,14 @@ import httpx
 import pytest
 import uvicorn
 
-from yofun.config import Config
-from yofun.outputs import sign_audio
-from yofun.web import Services, build_services, create_app, create_internal_app
+from jukebox.config import Config
+from jukebox.outputs import sign_audio
+from jukebox.web import Services, build_services, create_app, create_internal_app
+from jukebox.youtube import VideoInfo
 
 from .conftest import FakeOwnTone, FakeYouTube, settle, vid
 
-HOST = "yofun.example.test"
+HOST = "jukebox.example.test"
 MEMBER = {"X-Auth-Email": "Kid@X.com", "X-Auth-Roles": "member"}
 ADMIN = {"X-Auth-Email": "mom@x.com", "X-Auth-Roles": "founder,admin"}
 JSON = {"Content-Type": "application/json"}
@@ -30,9 +31,9 @@ async def services(
     make_config: Callable[..., Config], fake_yt: FakeYouTube, fake_owntone: FakeOwnTone
 ) -> AsyncIterator[Services]:
     cfg = make_config(
-        YOFUN_OWNTONE_URL="http://owntone:3689",
-        YOFUN_AUDIO_BASE_URL="http://yofun:8081",
-        YOFUN_INTERNAL_SECRET="s" * 40,
+        JUKEBOX_OWNTONE_URL="http://owntone:3689",
+        JUKEBOX_AUDIO_BASE_URL="http://jukebox:8081",
+        JUKEBOX_INTERNAL_SECRET="s" * 40,
     )
     svc = build_services(
         cfg, yt=fake_yt, owntone_transport=httpx.MockTransport(fake_owntone.handler)
@@ -65,7 +66,7 @@ async def test_allowlist_is_enforced_in_app_too(
     make_config: Callable[..., Config], fake_yt: FakeYouTube
 ) -> None:
     """Defense in depth: even a forged/misrouted identity must be on the list."""
-    svc = build_services(make_config(YOFUN_ALLOWED_EMAILS="mom@x.com"), yt=fake_yt)
+    svc = build_services(make_config(JUKEBOX_ALLOWED_EMAILS="mom@x.com"), yt=fake_yt)
     app = create_app(svc, manage_lifecycle=False)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://h") as c:
         assert (await c.get("/api/state", headers=MEMBER)).status_code == 403
@@ -79,7 +80,7 @@ async def test_admin_role_from_gateway_or_env(
     for path in ("/api/player/pause", "/api/speaker/claim", "/api/output"):
         r = await client.post(path, headers=MEMBER | JSON, json={"mode": "browser"})
         assert r.status_code == 403, path
-    svc = build_services(make_config(YOFUN_ADMIN_EMAILS="kid@x.com"), yt=fake_yt)
+    svc = build_services(make_config(JUKEBOX_ADMIN_EMAILS="kid@x.com"), yt=fake_yt)
     app = create_app(svc, manage_lifecycle=False)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://h") as c:
         assert (await c.get("/api/state", headers=MEMBER)).json()["me"]["is_admin"]
@@ -88,8 +89,8 @@ async def test_admin_role_from_gateway_or_env(
 async def test_only_the_gateway_may_assert_identity(
     make_config: Callable[..., Config], fake_yt: FakeYouTube
 ) -> None:
-    """OwnTone shares a network with yofun; it must not be able to forge X-Auth-Email."""
-    svc = build_services(make_config(YOFUN_TRUSTED_PROXIES="10.77.10.0/28"), yt=fake_yt)
+    """OwnTone shares a network with jukebox; it must not be able to forge X-Auth-Email."""
+    svc = build_services(make_config(JUKEBOX_TRUSTED_PROXIES="10.77.10.0/28"), yt=fake_yt)
     app = create_app(svc, manage_lifecycle=False)
     for peer, expected in (("10.77.10.2", 200), ("10.77.11.3", 403), ("127.0.0.1", 403)):
         transport = httpx.ASGITransport(app=app, client=(peer, 5000))
@@ -100,7 +101,7 @@ async def test_only_the_gateway_may_assert_identity(
 
 async def test_dev_mode_identity(make_config: Callable[..., Config], fake_yt: FakeYouTube) -> None:
     svc = build_services(
-        make_config(YOFUN_AUTH_MODE="dev", YOFUN_DEV_EMAIL="dev@local.test"), yt=fake_yt
+        make_config(JUKEBOX_AUTH_MODE="dev", JUKEBOX_DEV_EMAIL="dev@local.test"), yt=fake_yt
     )
     app = create_app(svc, manage_lifecycle=False)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://h") as c:
@@ -148,7 +149,13 @@ async def test_search_add_vote_flow(client: httpx.AsyncClient, fake_yt: FakeYouT
     r = await client.post("/api/queue", headers=ADMIN | JSON, json={"video_id": first["video_id"]})
     assert r.json() == {"item_id": item, "already_queued": True}
     queue = (await client.get("/api/state", headers=MEMBER)).json()["queue"]
-    assert queue[0]["votes"] == 2 and queue[0]["mine"]
+    assert queue[0]["score"] == 2 and queue[0]["mine"]
+    r = await client.post(f"/api/queue/{item}/vote", headers=ADMIN | JSON, json={"value": -1})
+    assert r.status_code == 200
+    r = await client.post(f"/api/queue/{item}/vote", headers=ADMIN | JSON, json={"value": 2})
+    assert r.status_code == 422
+    queue = (await client.get("/api/state", headers=ADMIN)).json()["queue"]
+    assert (queue[0]["score"], queue[0]["my_vote"]) == (0, -1)
 
     # A pasted link is looked up directly.
     r = await client.get("/api/search", params={"q": f"https://youtu.be/{vid(5)}"}, headers=MEMBER)
@@ -157,6 +164,24 @@ async def test_search_add_vote_flow(client: httpx.AsyncClient, fake_yt: FakeYouT
         "/api/search", params={"q": "https://youtu.be/zzzzzzzzzzz"}, headers=MEMBER
     )
     assert r.status_code == 502 and "unavailable" in r.json()["error"]
+
+
+async def test_search_hides_compilations_and_overlong_videos(
+    client: httpx.AsyncClient, fake_yt: FakeYouTube
+) -> None:
+    """Regression: an artist search listed "Greatest Hits Full Album" and other
+    long mixes, which can't be queued (over the length limit) and aren't songs."""
+    fake_yt.catalog = {
+        vid(1): VideoInfo(vid(1), "Band - Song (Official Video)", "Band", 200),
+        vid(2): VideoInfo(vid(2), "BAND ~ Greatest Hits Full Album 2024", "Fan", 1785),
+        vid(3): VideoInfo(vid(3), "Band Playlist - best songs", "Fan", 600),
+        vid(4): VideoInfo(vid(4), "Band documentary", "TV", 5321),
+        vid(5): VideoInfo(vid(5), "Band - Song (Club Remix)", "Band", 260),
+        vid(6): VideoInfo(vid(6), "2 Hours Non-Stop Band", "Fan", 700),
+        vid(7): VideoInfo(vid(7), "Band live now", "Band", 0, is_live=True),
+    }
+    r = await client.get("/api/search", params={"q": "band"}, headers=MEMBER)
+    assert [x["video_id"] for x in r.json()["results"]] == [vid(1), vid(5)]
 
 
 async def test_bad_input_rejected(client: httpx.AsyncClient) -> None:

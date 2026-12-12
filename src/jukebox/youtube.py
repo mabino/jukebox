@@ -1,6 +1,6 @@
 """YouTube search, metadata and audio extraction through yt-dlp.
 
-Audio is fetched server-side and served from yofun, so listeners never load a
+Audio is fetched server-side and served from jukebox, so listeners never load a
 YouTube page, player, ad or tracker. SponsorBlock segments (non-music intros,
 sponsor reads, "like and subscribe") are cut out of the file before playback.
 """
@@ -122,6 +122,25 @@ class YouTubeClient(Protocol):
     async def lookup(self, video_id: str) -> VideoInfo: ...
 
     async def download(self, video_id: str, dest_dir: Path) -> Path: ...
+
+
+# Titles of videos that are many songs strung together ("Greatest Hits Full Album",
+# "Playlist 2024", "2 hours non-stop"). Searching an artist name surfaces these
+# among the songs. Remixes, live takes and medley-titled singles stay.
+_COMPILATION = re.compile(
+    r"\b(full[ -]album|greatest hits|best songs|best of\b|playlist|non[- ]?stop|"
+    r"compilation|mega ?mix|dj mix|top \d+ songs|\d+\s*(hours?|hrs?)\b|all songs)",
+    re.IGNORECASE,
+)
+
+
+def is_single_song(info: VideoInfo, max_seconds: int) -> bool:
+    """True for results worth offering: one song, not live, within the length
+    limit (anything longer can't be queued anyway). Unknown durations (0) pass;
+    adding them still checks the length."""
+    if info.is_live or _COMPILATION.search(info.title):
+        return False
+    return not (max_seconds and info.duration_s > max_seconds)
 
 
 def _info_from(entry: dict[str, Any]) -> VideoInfo | None:

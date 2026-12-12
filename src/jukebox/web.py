@@ -19,7 +19,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from importlib import resources
 from pathlib import Path
-from typing import Annotated, Any
+from typing import Annotated, Any, Literal
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -28,7 +28,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .config import Config
-from .db import Database
+from .db import Database, adopt_legacy_db
 from .events import Hub
 from .jukebox import Jukebox, JukeboxError, display_name
 from .outputs import OwnToneOutput, verify_audio
@@ -38,6 +38,7 @@ from .youtube import (
     YouTubeClient,
     YouTubeError,
     YtDlpClient,
+    is_single_song,
     parse_extractor_args,
     parse_video_id,
 )
@@ -88,7 +89,7 @@ class AddBody(BaseModel):
 
 
 class VoteBody(BaseModel):
-    up: bool = True
+    value: Literal[-1, 0, 1]
 
 
 class NicknameBody(BaseModel):
@@ -138,6 +139,8 @@ def build_services(
     owntone_transport: httpx.AsyncBaseTransport | None = None,
 ) -> Services:
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
+    if adopt_legacy_db(cfg.db_path):
+        log.info("adopted the database left by the pre-rename app (yofun.sqlite)")
     db = Database(cfg.db_path)
     db.migrate()
     hub = Hub()
@@ -166,7 +169,7 @@ def _writable_cookies(cfg: Config) -> Path | None:
     """yt-dlp rewrites its cookie jar, so work on a private copy of the (read-only) file."""
     if cfg.ytdlp_cookies is None:
         return None
-    copy = Path(tempfile.gettempdir()) / "yofun-cookies.txt"
+    copy = Path(tempfile.gettempdir()) / "jukebox-cookies.txt"
     shutil.copyfile(cfg.ytdlp_cookies, copy)
     copy.chmod(0o600)
     return copy
@@ -190,7 +193,9 @@ def create_app(services: Services, *, manage_lifecycle: bool = True) -> FastAPI:
                 if services.http is not None:
                     await services.http.aclose()
 
-    app = FastAPI(title="yofun", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(
+        title="jukebox", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None
+    )
 
     # ------------------------------------------------------------ middleware
 
@@ -265,7 +270,7 @@ def create_app(services: Services, *, manage_lifecycle: bool = True) -> FastAPI:
 
     # ------------------------------------------------------------ pages
 
-    static_dir = resources.files("yofun") / "static"
+    static_dir = resources.files("jukebox") / "static"
 
     @app.get("/", include_in_schema=False)
     async def index(me: Me) -> FileResponse:
@@ -333,11 +338,11 @@ def create_app(services: Services, *, manage_lifecycle: bool = True) -> FastAPI:
         hit = search_cache.get(key)
         if hit and hit[0] > time.monotonic():
             return {"results": hit[1]}
-        results = [
-            i.as_dict()
-            for i in await services.jukebox.yt.search(q, cfg.search_results)
-            if not i.is_live
-        ]
+        # Ask for extra so dropping compilations and over-long videos still
+        # leaves a full page of songs.
+        found = await services.jukebox.yt.search(q, cfg.search_results * 2)
+        max_s = cfg.max_minutes * 60
+        results = [i.as_dict() for i in found if is_single_song(i, max_s)][: cfg.search_results]
         if len(search_cache) > 500:
             search_cache.clear()
         search_cache[key] = (time.monotonic() + 600, results)
@@ -356,7 +361,7 @@ def create_app(services: Services, *, manage_lifecycle: bool = True) -> FastAPI:
     @app.post("/api/queue/{item_id}/vote")
     async def vote(item_id: int, body: VoteBody, me: Me) -> dict[str, bool]:
         limited(write_limit, me)
-        jukebox.vote(me.email, item_id, body.up)
+        jukebox.vote(me.email, item_id, body.value)
         return {"ok": True}
 
     @app.delete("/api/queue/{item_id}")
@@ -492,7 +497,7 @@ def create_app(services: Services, *, manage_lifecycle: bool = True) -> FastAPI:
 
 def create_internal_app(services: Services) -> FastAPI:
     """Only OwnTone talks to this (internal network); URLs are HMAC-signed anyway."""
-    app = FastAPI(title="yofun-internal", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="jukebox-internal", docs_url=None, redoc_url=None, openapi_url=None)
     jukebox, cfg = services.jukebox, services.cfg
 
     @app.get("/internal/audio/{name}")

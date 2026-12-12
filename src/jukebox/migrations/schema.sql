@@ -45,7 +45,7 @@ CREATE TABLE users (
 
 CREATE TABLE votes (
     item_id INTEGER NOT NULL REFERENCES queue_items (id) ON DELETE CASCADE,
-    email   TEXT NOT NULL,
+    email   TEXT NOT NULL, value INTEGER NOT NULL DEFAULT 1 CHECK (value IN (-1, 1)),
     PRIMARY KEY (item_id, email)
 );
 

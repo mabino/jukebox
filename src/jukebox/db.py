@@ -19,7 +19,7 @@ _MIGRATION_NAME = re.compile(r"^(\d{3})_[a-z0-9_]+\.sql$")
 def migrations() -> list[tuple[int, str, str]]:
     """Return (version, filename, sql) for every bundled migration, in order."""
     found = []
-    for entry in resources.files("yofun.migrations").iterdir():
+    for entry in resources.files("jukebox.migrations").iterdir():
         match = _MIGRATION_NAME.match(entry.name)
         if match:
             found.append((int(match.group(1)), entry.name, entry.read_text("utf-8")))
@@ -28,6 +28,25 @@ def migrations() -> list[tuple[int, str, str]]:
     if versions != list(range(1, len(versions) + 1)):
         raise RuntimeError(f"migration versions must be contiguous from 001: {versions}")
     return found
+
+
+LEGACY_DB_NAME = "yofun.sqlite"  # the app was called yofun until 2026-12
+
+
+def adopt_legacy_db(path: Path) -> bool:
+    """Rename a database left by the pre-rename app (yofun.sqlite, with its WAL
+    and shared-memory files) to ``path``, so an upgrade keeps the queue, history
+    and settings. Does nothing when ``path`` already exists. Returns True if moved.
+    """
+    legacy = path.with_name(LEGACY_DB_NAME)
+    if path.exists() or not legacy.exists():
+        return False
+    for suffix in ("-wal", "-shm"):  # move the sidecars first: the main file marks completion
+        side = legacy.with_name(legacy.name + suffix)
+        if side.exists():
+            side.rename(path.with_name(path.name + suffix))
+    legacy.rename(path)
+    return True
 
 
 class Database:
@@ -58,7 +77,7 @@ class Database:
         if current > len(known):
             raise RuntimeError(
                 f"database schema v{current} is newer than this build (v{len(known)}); "
-                "refusing to run an older yofun against it"
+                "refusing to run an older jukebox against it"
             )
         applied = []
         for version, name, sql in known:

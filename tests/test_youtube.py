@@ -6,8 +6,8 @@ from pathlib import Path
 
 import pytest
 
-from yofun.config import Config, ConfigError
-from yofun.youtube import YouTubeError, YtDlpClient, parse_extractor_args
+from jukebox.config import Config, ConfigError
+from jukebox.youtube import YouTubeError, YtDlpClient, parse_extractor_args
 
 BOT = "download failed: [youtube] abc: Sign in to confirm you’re not a bot."  # noqa: RUF001 - YouTube sends a curly apostrophe
 
@@ -78,12 +78,12 @@ def test_opts_carry_cookies_and_extractor_args(tmp_path: Path) -> None:
 
 
 def test_config_validates_ytdlp_options(tmp_path: Path) -> None:
-    base = {"YOFUN_DATA_DIR": str(tmp_path)}
+    base = {"JUKEBOX_DATA_DIR": str(tmp_path)}
     with pytest.raises(ConfigError, match="missing file"):
-        Config.from_env(base | {"YOFUN_YTDLP_COOKIES": str(tmp_path / "nope.txt")})
+        Config.from_env(base | {"JUKEBOX_YTDLP_COOKIES": str(tmp_path / "nope.txt")})
     with pytest.raises(ConfigError, match="EXTRACTOR_ARGS"):
-        Config.from_env(base | {"YOFUN_YTDLP_EXTRACTOR_ARGS": "nonsense"})
+        Config.from_env(base | {"JUKEBOX_YTDLP_EXTRACTOR_ARGS": "nonsense"})
     jar = tmp_path / "cookies.txt"
     jar.write_text("# Netscape HTTP Cookie File\n")
-    cfg = Config.from_env(base | {"YOFUN_YTDLP_COOKIES": str(jar)})
+    cfg = Config.from_env(base | {"JUKEBOX_YTDLP_COOKIES": str(jar)})
     assert cfg.ytdlp_cookies == jar

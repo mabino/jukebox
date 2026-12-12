@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#0a0b10" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f3f4f8" media="(prefers-color-scheme: light)">
+  <title>Jukebox</title>
+  <link rel="icon" href="/static/icon.svg" type="image/svg+xml">
+  <link rel="preload" href="/static/fonts/outfit.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/theme.js"></script>
+  <script type="module" src="/static/app.js"></script>
+</head>
+<body>
+  <!-- Icon sprite: <svg class="i"><use href="#i-name"/></svg>. 24×24, filled. -->
+  <svg width="0" height="0" class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.9-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z"/></symbol>
+    <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></symbol>
+    <symbol id="i-skip" viewBox="0 0 24 24"><path d="M5 6.2v11.6a1 1 0 0 0 1.55.83l8.4-5.8a1 1 0 0 0 0-1.66l-8.4-5.8A1 1 0 0 0 5 6.2z"/><rect x="16.5" y="5" width="2.5" height="14" rx="1"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M11 5a1 1 0 0 1 2 0v6h6a1 1 0 0 1 0 2h-6v6a1 1 0 0 1-2 0v-6H5a1 1 0 0 1 0-2h6z"/></symbol>
+    <symbol id="i-up" viewBox="0 0 24 24"><path d="M11.2 4.4a1 1 0 0 1 1.6 0l7 8.9a1 1 0 0 1-.8 1.6H16v4.6a1 1 0 0 1-1 1H9a1 1 0 0 1-1-1v-4.6H5a1 1 0 0 1-.8-1.6z"/></symbol>
+    <symbol id="i-down" viewBox="0 0 24 24"><path d="M12.8 19.6a1 1 0 0 1-1.6 0l-7-8.9a1 1 0 0 1 .8-1.6H8V4.5a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v4.6h3a1 1 0 0 1 .8 1.6z"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="M9 16.2 5.2 12.4a1 1 0 0 0-1.4 1.4l4.5 4.5a1 1 0 0 0 1.4 0L20.2 7.8a1 1 0 0 0-1.4-1.4z"/></symbol>
+    <symbol id="i-close" viewBox="0 0 24 24"><path d="M6.7 5.3a1 1 0 0 0-1.4 1.4L10.6 12l-5.3 5.3a1 1 0 1 0 1.4 1.4l5.3-5.3 5.3 5.3a1 1 0 0 0 1.4-1.4L13.4 12l5.3-5.3a1 1 0 0 0-1.4-1.4L12 10.6z"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><path d="M10.5 3a7.5 7.5 0 0 1 5.96 12.05l4.25 4.24a1 1 0 0 1-1.42 1.42l-4.24-4.25A7.5 7.5 0 1 1 10.5 3zm0 2a5.5 5.5 0 1 0 0 11 5.5 5.5 0 0 0 0-11z"/></symbol>
+    <symbol id="i-queue" viewBox="0 0 24 24"><path d="M3 6a1 1 0 0 1 1-1h11a1 1 0 0 1 0 2H4a1 1 0 0 1-1-1zm0 5a1 1 0 0 1 1-1h11a1 1 0 0 1 0 2H4a1 1 0 0 1-1-1zm1 4a1 1 0 0 0 0 2h7a1 1 0 0 0 0-2zm14-5a1 1 0 0 1 1.3-.95l2 .67a1 1 0 0 1-.6 1.9l-.7-.23v6.11A3 3 0 1 1 18 15.4z"/></symbol>
+    <symbol id="i-speaker" viewBox="0 0 24 24"><path d="M3 9.5v5a1 1 0 0 0 1 1h3l4.4 3.67A1 1 0 0 0 13 18.4V5.6a1 1 0 0 0-1.6-.77L7 8.5H4a1 1 0 0 0-1 1zm13.1-2.36a1 1 0 0 1 1.41.06 7 7 0 0 1 0 9.6 1 1 0 1 1-1.47-1.36 5 5 0 0 0 0-6.88 1 1 0 0 1 .06-1.42z"/></symbol>
+    <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M12 4a8 8 0 0 1 6.32 3.1V5a1 1 0 1 1 2 0v5a1 1 0 0 1-1 1h-5a1 1 0 1 1 0-2h2.66A6 6 0 1 0 18 12.8a1 1 0 0 1 1.99.23A8 8 0 1 1 12 4z"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M13 3a9 9 0 1 1-8.32 12.43 1 1 0 0 1 1.85-.76A7 7 0 1 0 6 12h1.6a.5.5 0 0 1 .36.85l-2.6 2.6a.5.5 0 0 1-.72 0l-2.6-2.6A.5.5 0 0 1 2.4 12H4a9 9 0 0 1 9-9zm-.5 4a1 1 0 0 1 1 1v3.6l2.86 1.7a1 1 0 0 1-1.02 1.72l-3.35-2A1 1 0 0 1 11.5 12V8a1 1 0 0 1 1-1z"/></symbol>
+    <symbol id="i-block" viewBox="0 0 24 24"><path d="M12 2a10 10 0 1 1 0 20 10 10 0 0 1 0-20zm0 2a7.96 7.96 0 0 0-4.9 1.68L18.32 16.9A8 8 0 0 0 12 4zM5.68 7.1A8 8 0 0 0 16.9 18.32z"/></symbol>
+    <symbol id="i-lock" viewBox="0 0 24 24"><path d="M12 2a5 5 0 0 1 5 5v3h.5A1.5 1.5 0 0 1 19 11.5v9a1.5 1.5 0 0 1-1.5 1.5h-11A1.5 1.5 0 0 1 5 20.5v-9A1.5 1.5 0 0 1 6.5 10H7V7a5 5 0 0 1 5-5zm0 2a3 3 0 0 0-3 3v3h6V7a3 3 0 0 0-3-3z"/></symbol>
+    <symbol id="i-note" viewBox="0 0 24 24"><path d="M9 3v12.26A3.5 3.5 0 1 0 11 18.5V8h8v5.26A3.5 3.5 0 1 0 21 16.5V3z"/></symbol>
+  </svg>
+
+  <header class="top">
+    <h1 class="brand"><svg class="i brand-icon" aria-hidden="true"><use href="#i-note"/></svg>Jukebox</h1>
+    <div class="top-actions">
+      <button id="theme-toggle" type="button" title="Toggle light/dark theme" aria-label="Toggle light/dark theme">◐</button>
+      <button id="me-button" class="chip" type="button" aria-label="Change your display name">…</button>
+    </div>
+  </header>
+
+  <main>
+    <div class="cabinet">
+      <div class="cabinet-inner">
+        <div class="marquee" aria-hidden="true">Jukebox</div>
+
+        <section id="now" class="now" aria-live="polite">
+          <div class="record" aria-hidden="true">
+            <img id="now-art" class="record-label" alt="" hidden>
+          </div>
+          <div class="now-body">
+            <p id="status" class="status">Connecting…</p>
+            <h2 id="now-title" class="title"></h2>
+            <p id="now-meta" class="meta"></p>
+            <div class="progress" aria-hidden="true"><div id="now-bar"></div></div>
+            <p class="times"><span id="now-pos">0:00</span><span id="now-dur"></span></p>
+            <div class="transport">
+              <button id="pause" type="button" class="round big" aria-label="Pause" hidden>
+                <svg class="i" aria-hidden="true"><use href="#i-pause"/></svg>
+              </button>
+              <button id="skip" type="button" class="round" aria-label="Skip" hidden>
+                <svg class="i" aria-hidden="true"><use href="#i-skip"/></svg>
+                <span id="skip-badge" class="badge" hidden></span>
+              </button>
+            </div>
+          </div>
+        </section>
+
+        <div class="grille" aria-hidden="true"></div>
+
+        <nav class="tabs" role="tablist">
+          <button role="tab" id="tab-queue" aria-controls="panel-queue" aria-selected="true">
+            <svg class="i" aria-hidden="true"><use href="#i-queue"/></svg><span>Up next</span><span id="queue-count" class="count"></span>
+          </button>
+          <button role="tab" id="tab-add" aria-controls="panel-add" aria-selected="false">
+            <svg class="i" aria-hidden="true"><use href="#i-search"/></svg><span>Find songs</span>
+          </button>
+          <button role="tab" id="tab-speakers" aria-controls="panel-speakers" aria-selected="false">
+            <svg class="i" aria-hidden="true"><use href="#i-speaker"/></svg><span>Speakers</span>
+          </button>
+        </nav>
+
+        <section id="panel-queue" class="panel" role="tabpanel" aria-labelledby="tab-queue">
+          <ol id="queue" class="list"></ol>
+          <p id="queue-empty" class="empty" hidden>Nothing queued yet. Find a song and press <svg class="i inline" aria-label="plus"><use href="#i-plus"/></svg>.</p>
+          <details class="history">
+            <summary><svg class="i" aria-hidden="true"><use href="#i-history"/></svg>Recently played</summary>
+            <ol id="history" class="list compact"></ol>
+          </details>
+          <p class="hint">Vote songs up or down to change the order. Adding a song that's already queued votes it up. To skip someone else's song, about half the people here need to press skip.</p>
+        </section>
+
+        <section id="panel-add" class="panel" role="tabpanel" aria-labelledby="tab-add" hidden>
+          <form id="search-form" class="search" role="search">
+            <svg class="i search-icon" aria-hidden="true"><use href="#i-search"/></svg>
+            <input id="search-input" type="search" name="q" autocomplete="off" enterkeyhint="search"
+                   placeholder="Song, artist, or a YouTube link" aria-label="Search YouTube" required>
+            <button class="round accent" type="submit" aria-label="Search">
+              <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
+            </button>
+          </form>
+          <p id="search-status" class="meta"></p>
+          <ol id="results" class="list"></ol>
+        </section>
+
+        <section id="panel-speakers" class="panel" role="tabpanel" aria-labelledby="tab-speakers" hidden>
+          <div id="speakers-readonly">
+            <p id="output-summary" class="meta"></p>
+          </div>
+          <div id="speakers-admin" hidden>
+            <fieldset class="modes">
+              <legend>Play music through</legend>
+              <label><input type="radio" name="mode" value="browser"> A browser (this one or another)</label>
+              <label id="mode-airplay-label"><input type="radio" name="mode" value="airplay"> AirPlay speakers</label>
+            </fieldset>
+
+            <div id="browser-panel">
+              <p class="meta" id="speaker-status"></p>
+              <button id="speaker-claim" class="btn" type="button"><svg class="i" aria-hidden="true"><use href="#i-speaker"/></svg>Play through this browser</button>
+              <button id="speaker-release" class="btn ghost" type="button" hidden>Stop using this browser</button>
+              <label class="volume"><svg class="i" aria-label="Volume"><use href="#i-speaker"/></svg><input id="browser-volume" type="range" min="0" max="100" value="80" aria-label="Volume"></label>
+              <audio id="audio" preload="auto"></audio>
+            </div>
+
+            <div id="airplay-panel" hidden>
+              <p class="meta" id="airplay-status"></p>
+              <ul id="devices" class="list devices"></ul>
+              <button id="devices-refresh" class="btn ghost" type="button"><svg class="i" aria-hidden="true"><use href="#i-refresh"/></svg>Refresh speakers</button>
+            </div>
+
+            <fieldset class="modes">
+              <legend>When the queue runs out</legend>
+              <label><input id="autodj" type="checkbox"> Auto-DJ: replay songs the family has played before</label>
+            </fieldset>
+          </div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <div id="toast" class="toast" role="status" hidden></div>
+  <template id="row">
+    <li class="row">
+      <img class="thumb" alt="" loading="lazy">
+      <div class="row-body">
+        <p class="row-title"></p>
+        <p class="row-meta"></p>
+      </div>
+      <div class="row-actions"></div>
+    </li>
+  </template>
+</body>
+</html>
