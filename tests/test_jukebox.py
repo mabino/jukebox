@@ -8,11 +8,11 @@ from typing import Any
 import httpx
 import pytest
 
-from yofun.config import Config
-from yofun.db import Database
-from yofun.events import Hub
-from yofun.jukebox import AUTODJ, Jukebox, JukeboxError
-from yofun.outputs import OwnToneOutput
+from jukebox.config import Config
+from jukebox.db import Database
+from jukebox.events import Hub
+from jukebox.jukebox import AUTODJ, Jukebox, JukeboxError
+from jukebox.outputs import OwnToneOutput
 
 from .conftest import Clock, FakeOwnTone, FakeYouTube, settle, vid
 
@@ -28,8 +28,8 @@ async def make_box(
     async def make(owntone: FakeOwnTone | None = None, **env: str) -> Jukebox:
         if owntone is not None:
             env = {
-                "YOFUN_OWNTONE_URL": "http://owntone:3689",
-                "YOFUN_AUDIO_BASE_URL": "http://yofun:8081",
+                "JUKEBOX_OWNTONE_URL": "http://owntone:3689",
+                "JUKEBOX_AUDIO_BASE_URL": "http://jukebox:8081",
             } | env
         cfg = make_config(**env)
         cfg.data_dir.mkdir(parents=True, exist_ok=True)
@@ -38,7 +38,7 @@ async def make_box(
         out = None
         if owntone is not None:
             client = httpx.AsyncClient(transport=httpx.MockTransport(owntone.handler))
-            out = OwnToneOutput("http://owntone:3689", "http://yofun:8081", "k" * 32, client)
+            out = OwnToneOutput("http://owntone:3689", "http://jukebox:8081", "k" * 32, client)
         clock, mono = Clock(), Clock()
         box = Jukebox(cfg, db, fake_yt, Hub(), out, clock=clock, mono=mono)
         box.test_clock = clock  # type: ignore[attr-defined]
@@ -114,7 +114,7 @@ async def test_withdrawing_your_only_vote_removes_your_request(
 
 
 async def test_limits(make_box: Callable[..., Any], fake_yt: FakeYouTube) -> None:
-    box = await make_box(YOFUN_MAX_PER_PERSON="2", YOFUN_MAX_MINUTES="5")
+    box = await make_box(JUKEBOX_MAX_PER_PERSON="2", JUKEBOX_MAX_MINUTES="5")
     long_song = fake_yt.catalog[vid(9)].__class__(vid(9), "Epic", "Band", 6 * 60)
     with pytest.raises(JukeboxError, match="at most 5 minutes"):
         await box.add(KID, long_song)
@@ -367,7 +367,7 @@ async def test_airplay_plays_through_owntone_and_advances(
     await settle()
     assert box.now is not None and box.now.video_id == vid(1)
     url = fake_owntone.queue[0]
-    assert url.startswith(f"http://yofun:8081/internal/audio/{vid(1)}.m4a?exp=")
+    assert url.startswith(f"http://jukebox:8081/internal/audio/{vid(1)}.m4a?exp=")
 
     fake_owntone.state, fake_owntone.progress_ms = "play", 175_000
     await ot.poll_once()
@@ -454,7 +454,7 @@ async def test_picking_speakers_after_switching_to_airplay_starts_the_current_so
     await settle()
     assert box.now is not None and box.now.video_id == vid(1)
     assert fake_owntone.calls.count(("POST", "/api/queue/items/add")) == 1
-    assert fake_owntone.queue[0].startswith(f"http://yofun:8081/internal/audio/{vid(1)}.m4a")
+    assert fake_owntone.queue[0].startswith(f"http://jukebox:8081/internal/audio/{vid(1)}.m4a")
     assert box.position() == pytest.approx(40)
 
     # Further kicks (device polls, votes) must not restart a song OwnTone already has,

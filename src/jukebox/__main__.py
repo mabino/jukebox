@@ -1,4 +1,4 @@
-"""Run yofun: the public app and (when AirPlay is enabled) the internal audio port."""
+"""Run jukebox: the public app and (when AirPlay is enabled) the internal audio port."""
 
 from __future__ import annotations
 
@@ -16,16 +16,16 @@ from .youtube import ffmpeg_available
 
 def main() -> int:
     logging.basicConfig(
-        level=os.environ.get("YOFUN_LOG_LEVEL", "INFO").upper(),
+        level=os.environ.get("JUKEBOX_LOG_LEVEL", "INFO").upper(),
         format="%(asctime)s %(levelname)s %(name)s: %(message)s",
     )
     try:
         cfg = Config.from_env()
     except ConfigError as exc:
-        print(f"yofun: configuration error: {exc}", file=sys.stderr)
+        print(f"jukebox: configuration error: {exc}", file=sys.stderr)
         return 2
     if not ffmpeg_available():
-        print("yofun: ffmpeg is required on PATH", file=sys.stderr)
+        print("jukebox: ffmpeg is required on PATH", file=sys.stderr)
         return 2
     services = build_services(cfg)
     public = uvicorn.Server(
@@ -51,8 +51,8 @@ def main() -> int:
             )
         )
         servers.append(internal.serve())
-    logging.getLogger("yofun").info(
-        "yofun on :%d (auth=%s, airplay=%s, sponsorblock=%s)",
+    logging.getLogger("jukebox").info(
+        "jukebox on :%d (auth=%s, airplay=%s, sponsorblock=%s)",
         cfg.port,
         cfg.auth_mode,
         "on" if cfg.airplay_enabled else "off",

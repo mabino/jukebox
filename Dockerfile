@@ -1,4 +1,4 @@
-# yofun: family jukebox. Pinned bases; rebuild to pick up security updates.
+# jukebox: family jukebox. Pinned bases; rebuild to pick up security updates.
 FROM denoland/deno:bin-2.9.9 AS deno
 FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
 
@@ -7,7 +7,7 @@ FROM python:3.14.11-slim-trixie
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
  && rm -rf /var/lib/apt/lists/* \
- && useradd --uid 1000 --create-home --home-dir /home/yofun yofun
+ && useradd --uid 1000 --create-home --home-dir /home/jukebox jukebox
 COPY --from=deno /deno /usr/local/bin/deno
 COPY --from=uv /uv /usr/local/bin/uv
 
@@ -23,12 +23,12 @@ RUN uv sync --frozen --no-dev && rm /usr/local/bin/uv
 ENV PATH=/app/.venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
-    YOFUN_DATA_DIR=/data \
+    JUKEBOX_DATA_DIR=/data \
     XDG_CACHE_HOME=/tmp/cache \
     DENO_DIR=/tmp/deno \
     HOME=/tmp
 USER 1000:1000
 EXPOSE 8080 8081
 HEALTHCHECK --interval=30s --timeout=5s --start-period=20s --retries=3 \
-  CMD ["python", "-c", "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/healthz' % os.environ.get('YOFUN_PORT', '8080'), timeout=4)"]
-CMD ["python", "-m", "yofun"]
+  CMD ["python", "-c", "import os,urllib.request; urllib.request.urlopen('http://127.0.0.1:%s/healthz' % os.environ.get('JUKEBOX_PORT', '8080'), timeout=4)"]
+CMD ["python", "-m", "jukebox"]

@@ -4,11 +4,11 @@ from __future__ import annotations
 
 import pytest
 
-from yofun.config import Config, ConfigError
-from yofun.outputs import sign_audio, verify_audio
-from yofun.youtube import parse_video_id
+from jukebox.config import Config, ConfigError
+from jukebox.outputs import sign_audio, verify_audio
+from jukebox.youtube import parse_video_id
 
-BASE = {"YOFUN_DATA_DIR": "/tmp/yofun-test"}
+BASE = {"JUKEBOX_DATA_DIR": "/tmp/jukebox-test"}
 
 
 def test_defaults() -> None:
@@ -23,26 +23,29 @@ def test_defaults() -> None:
 @pytest.mark.parametrize(
     ("env", "message"),
     [
-        ({}, "YOFUN_DATA_DIR is required"),
-        (BASE | {"YOFUN_AUTH_MODE": "none"}, "YOFUN_AUTH_MODE"),
-        (BASE | {"YOFUN_AUTH_MODE": "dev"}, "requires YOFUN_DEV_EMAIL"),
+        ({}, "JUKEBOX_DATA_DIR is required"),
+        (BASE | {"JUKEBOX_AUTH_MODE": "none"}, "JUKEBOX_AUTH_MODE"),
+        (BASE | {"JUKEBOX_AUTH_MODE": "dev"}, "requires JUKEBOX_DEV_EMAIL"),
         # A dev identity must never leak into a header-authenticated deployment.
-        (BASE | {"YOFUN_DEV_EMAIL": "a@b.c"}, "only allowed with YOFUN_AUTH_MODE=dev"),
-        (BASE | {"YOFUN_OWNTONE_URL": "http://owntone:3689"}, "YOFUN_AUDIO_BASE_URL is required"),
-        (BASE | {"YOFUN_OWNTONE_URL": "owntone:3689"}, r"must be an http\(s\) URL"),
-        (BASE | {"YOFUN_MAX_MINUTES": "0"}, "between 1 and 600"),
-        (BASE | {"YOFUN_MAX_MINUTES": "ten"}, "must be an integer"),
-        (BASE | {"YOFUN_AUTODJ": "maybe"}, "true or false"),
-        (BASE | {"YOFUN_ADMIN_EMAILS": "not-an-email"}, "not an email"),
-        (BASE | {"YOFUN_SPONSORBLOCK": "sponsor,ads"}, "unknown categories"),
-        (BASE | {"YOFUN_INTERNAL_SECRET": "short"}, "at least 32"),
-        (BASE | {"YOFUN_TRUSTED_PROXIES": "10.77.10.0/28,gateway"}, "not a network"),
+        (BASE | {"JUKEBOX_DEV_EMAIL": "a@b.c"}, "only allowed with JUKEBOX_AUTH_MODE=dev"),
+        (
+            BASE | {"JUKEBOX_OWNTONE_URL": "http://owntone:3689"},
+            "JUKEBOX_AUDIO_BASE_URL is required",
+        ),
+        (BASE | {"JUKEBOX_OWNTONE_URL": "owntone:3689"}, r"must be an http\(s\) URL"),
+        (BASE | {"JUKEBOX_MAX_MINUTES": "0"}, "between 1 and 600"),
+        (BASE | {"JUKEBOX_MAX_MINUTES": "ten"}, "must be an integer"),
+        (BASE | {"JUKEBOX_AUTODJ": "maybe"}, "true or false"),
+        (BASE | {"JUKEBOX_ADMIN_EMAILS": "not-an-email"}, "not an email"),
+        (BASE | {"JUKEBOX_SPONSORBLOCK": "sponsor,ads"}, "unknown categories"),
+        (BASE | {"JUKEBOX_INTERNAL_SECRET": "short"}, "at least 32"),
+        (BASE | {"JUKEBOX_TRUSTED_PROXIES": "10.77.10.0/28,gateway"}, "not a network"),
         (
             BASE
             | {
-                "YOFUN_AUTH_MODE": "dev",
-                "YOFUN_DEV_EMAIL": "a@b.c",
-                "YOFUN_TRUSTED_PROXIES": "10.77.10.0/28",
+                "JUKEBOX_AUTH_MODE": "dev",
+                "JUKEBOX_DEV_EMAIL": "a@b.c",
+                "JUKEBOX_TRUSTED_PROXIES": "10.77.10.0/28",
             },
             "cannot be combined",
         ),
@@ -57,10 +60,10 @@ def test_lists_and_airplay() -> None:
     cfg = Config.from_env(
         BASE
         | {
-            "YOFUN_ADMIN_EMAILS": " A@x.com, b@y.org ,",
-            "YOFUN_OWNTONE_URL": "http://owntone:3689/",
-            "YOFUN_AUDIO_BASE_URL": "http://yofun:8081",
-            "YOFUN_SPONSORBLOCK": "off",
+            "JUKEBOX_ADMIN_EMAILS": " A@x.com, b@y.org ,",
+            "JUKEBOX_OWNTONE_URL": "http://owntone:3689/",
+            "JUKEBOX_AUDIO_BASE_URL": "http://jukebox:8081",
+            "JUKEBOX_SPONSORBLOCK": "off",
         }
     )
     assert cfg.admin_emails == {"a@x.com", "b@y.org"}

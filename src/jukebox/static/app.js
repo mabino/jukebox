@@ -1,4 +1,4 @@
-// yofun client: renders the shared state pushed over SSE, and, on the device
+// jukebox client: renders the shared state pushed over SSE, and, on the device
 // chosen as the speaker, plays the audio that state describes.
 
 const $ = (id) => document.getElementById(id);
@@ -402,7 +402,7 @@ $("autodj").addEventListener("change", async () => {
 
 // The browser speaker: follows the shared state while it holds the lease.
 const speaker = {
-  token: sessionStorage.getItem("yofun-speaker") || "",
+  token: sessionStorage.getItem("jukebox-speaker") || "",
   audio: $("audio"),
   seq: 0,
   timer: 0,
@@ -425,8 +425,8 @@ const speaker = {
 
   setToken(token) {
     this.token = token;
-    if (token) sessionStorage.setItem("yofun-speaker", token);
-    else sessionStorage.removeItem("yofun-speaker");
+    if (token) sessionStorage.setItem("jukebox-speaker", token);
+    else sessionStorage.removeItem("jukebox-speaker");
     clearInterval(this.timer);
     if (token) this.timer = setInterval(() => this.heartbeat(), 5000);
     if (state) renderSpeakers();

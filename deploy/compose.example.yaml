@@ -1,8 +1,8 @@
-# Example: yofun behind an SSO reverse proxy, with OwnTone on a LAN macvlan for
+# Example: jukebox behind an SSO reverse proxy, with OwnTone on a LAN macvlan for
 # AirPlay. Adjust names, subnets and the LAN address to your network. The
-# homelab's real wiring lives in mabino/homelab (docker-compose.yml, docs/yofun.md).
+# homelab's real wiring lives in mabino/homelab (docker-compose.yml, docs/jukebox.md).
 services:
-  yofun:
+  jukebox:
     build: .
     restart: unless-stopped
     read_only: true
@@ -10,13 +10,13 @@ services:
     cap_drop: [ALL]
     security_opt: ["no-new-privileges:true"]
     environment:
-      YOFUN_TRUSTED_PROXIES: 10.77.10.0/28      # only the proxy may assert identity
-      YOFUN_ADMIN_EMAILS: you@example.com
-      YOFUN_OWNTONE_URL: http://owntone:3689
-      YOFUN_AUDIO_BASE_URL: http://yofun:8081
+      JUKEBOX_TRUSTED_PROXIES: 10.77.10.0/28      # only the proxy may assert identity
+      JUKEBOX_ADMIN_EMAILS: you@example.com
+      JUKEBOX_OWNTONE_URL: http://owntone:3689
+      JUKEBOX_AUDIO_BASE_URL: http://jukebox:8081
     volumes:
       - ./data:/data                             # chown 1000:1000
-    networks: [yofun_net, yofun_audio_net]
+    networks: [jukebox_net, jukebox_audio_net]
 
   owntone:
     image: owntone/owntone:29.4
@@ -30,15 +30,15 @@ services:
     networks:
       lan:
         ipv4_address: 192.168.1.250             # outside your DHCP pool
-      yofun_audio_net:
+      jukebox_audio_net:
 
-  # Your reverse proxy joins yofun_net, authenticates, and forwards
-  # X-Auth-Email / X-Auth-Roles to http://yofun:8080 (blanking any client copies).
+  # Your reverse proxy joins jukebox_net, authenticates, and forwards
+  # X-Auth-Email / X-Auth-Roles to http://jukebox:8080 (blanking any client copies).
 
 networks:
-  yofun_net:
+  jukebox_net:
     ipam: {config: [{subnet: 10.77.10.0/28}]}
-  yofun_audio_net:
+  jukebox_audio_net:
     internal: true
     ipam: {config: [{subnet: 10.77.11.0/24}]}  # must match owntone.conf trusted_networks
   lan:

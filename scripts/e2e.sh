@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build yofun, start it with real OwnTone and a fifo speaker, run the end-to-end
+# Build jukebox, start it with real OwnTone and a fifo speaker, run the end-to-end
 # checks, and tear everything down (also on failure). Safe to rerun.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -19,9 +19,9 @@ cleanup() {
 trap cleanup EXIT
 
 "${COMPOSE[@]}" down -v --remove-orphans >/dev/null 2>&1 || true
-"${COMPOSE[@]}" up -d --build --wait --wait-timeout 180 yofun owntone fifo-reader lan-probe
+"${COMPOSE[@]}" up -d --build --wait --wait-timeout 180 jukebox owntone fifo-reader lan-probe
 if ! python3 -I tests/integration/e2e.py; then
-  echo "--- yofun logs"; "${COMPOSE[@]}" logs --tail 60 yofun
+  echo "--- jukebox logs"; "${COMPOSE[@]}" logs --tail 60 jukebox
   echo "--- owntone logs"; "${COMPOSE[@]}" logs --tail 60 owntone | grep -v 'main: -'
   exit 1
 fi

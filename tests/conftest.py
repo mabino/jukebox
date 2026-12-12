@@ -11,8 +11,8 @@ from typing import Any
 import httpx
 import pytest
 
-from yofun.config import Config
-from yofun.youtube import VideoInfo, YouTubeError
+from jukebox.config import Config
+from jukebox.youtube import VideoInfo, YouTubeError
 
 FIXTURE_AUDIO = Path(__file__).parent / "fixtures" / "tone.m4a"
 
@@ -140,7 +140,7 @@ def fake_owntone() -> FakeOwnTone:
 @pytest.fixture
 def make_config(tmp_path: Path) -> Callable[..., Config]:
     def make(**env: str) -> Config:
-        base = {"YOFUN_DATA_DIR": str(tmp_path / "data"), "YOFUN_SPONSORBLOCK": "off"}
+        base = {"JUKEBOX_DATA_DIR": str(tmp_path / "data"), "JUKEBOX_SPONSORBLOCK": "off"}
         return Config.from_env(base | env)
 
     return make

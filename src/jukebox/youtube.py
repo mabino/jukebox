@@ -1,6 +1,6 @@
 """YouTube search, metadata and audio extraction through yt-dlp.
 
-Audio is fetched server-side and served from yofun, so listeners never load a
+Audio is fetched server-side and served from jukebox, so listeners never load a
 YouTube page, player, ad or tracker. SponsorBlock segments (non-music intros,
 sponsor reads, "like and subscribe") are cut out of the file before playback.
 """

@@ -13,13 +13,13 @@ import httpx
 import pytest
 import uvicorn
 
-from yofun.config import Config
-from yofun.outputs import sign_audio
-from yofun.web import Services, build_services, create_app, create_internal_app
+from jukebox.config import Config
+from jukebox.outputs import sign_audio
+from jukebox.web import Services, build_services, create_app, create_internal_app
 
 from .conftest import FakeOwnTone, FakeYouTube, settle, vid
 
-HOST = "yofun.example.test"
+HOST = "jukebox.example.test"
 MEMBER = {"X-Auth-Email": "Kid@X.com", "X-Auth-Roles": "member"}
 ADMIN = {"X-Auth-Email": "mom@x.com", "X-Auth-Roles": "founder,admin"}
 JSON = {"Content-Type": "application/json"}
@@ -30,9 +30,9 @@ async def services(
     make_config: Callable[..., Config], fake_yt: FakeYouTube, fake_owntone: FakeOwnTone
 ) -> AsyncIterator[Services]:
     cfg = make_config(
-        YOFUN_OWNTONE_URL="http://owntone:3689",
-        YOFUN_AUDIO_BASE_URL="http://yofun:8081",
-        YOFUN_INTERNAL_SECRET="s" * 40,
+        JUKEBOX_OWNTONE_URL="http://owntone:3689",
+        JUKEBOX_AUDIO_BASE_URL="http://jukebox:8081",
+        JUKEBOX_INTERNAL_SECRET="s" * 40,
     )
     svc = build_services(
         cfg, yt=fake_yt, owntone_transport=httpx.MockTransport(fake_owntone.handler)
@@ -65,7 +65,7 @@ async def test_allowlist_is_enforced_in_app_too(
     make_config: Callable[..., Config], fake_yt: FakeYouTube
 ) -> None:
     """Defense in depth: even a forged/misrouted identity must be on the list."""
-    svc = build_services(make_config(YOFUN_ALLOWED_EMAILS="mom@x.com"), yt=fake_yt)
+    svc = build_services(make_config(JUKEBOX_ALLOWED_EMAILS="mom@x.com"), yt=fake_yt)
     app = create_app(svc, manage_lifecycle=False)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://h") as c:
         assert (await c.get("/api/state", headers=MEMBER)).status_code == 403
@@ -79,7 +79,7 @@ async def test_admin_role_from_gateway_or_env(
     for path in ("/api/player/pause", "/api/speaker/claim", "/api/output"):
         r = await client.post(path, headers=MEMBER | JSON, json={"mode": "browser"})
         assert r.status_code == 403, path
-    svc = build_services(make_config(YOFUN_ADMIN_EMAILS="kid@x.com"), yt=fake_yt)
+    svc = build_services(make_config(JUKEBOX_ADMIN_EMAILS="kid@x.com"), yt=fake_yt)
     app = create_app(svc, manage_lifecycle=False)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://h") as c:
         assert (await c.get("/api/state", headers=MEMBER)).json()["me"]["is_admin"]
@@ -88,8 +88,8 @@ async def test_admin_role_from_gateway_or_env(
 async def test_only_the_gateway_may_assert_identity(
     make_config: Callable[..., Config], fake_yt: FakeYouTube
 ) -> None:
-    """OwnTone shares a network with yofun; it must not be able to forge X-Auth-Email."""
-    svc = build_services(make_config(YOFUN_TRUSTED_PROXIES="10.77.10.0/28"), yt=fake_yt)
+    """OwnTone shares a network with jukebox; it must not be able to forge X-Auth-Email."""
+    svc = build_services(make_config(JUKEBOX_TRUSTED_PROXIES="10.77.10.0/28"), yt=fake_yt)
     app = create_app(svc, manage_lifecycle=False)
     for peer, expected in (("10.77.10.2", 200), ("10.77.11.3", 403), ("127.0.0.1", 403)):
         transport = httpx.ASGITransport(app=app, client=(peer, 5000))
@@ -100,7 +100,7 @@ async def test_only_the_gateway_may_assert_identity(
 
 async def test_dev_mode_identity(make_config: Callable[..., Config], fake_yt: FakeYouTube) -> None:
     svc = build_services(
-        make_config(YOFUN_AUTH_MODE="dev", YOFUN_DEV_EMAIL="dev@local.test"), yt=fake_yt
+        make_config(JUKEBOX_AUTH_MODE="dev", JUKEBOX_DEV_EMAIL="dev@local.test"), yt=fake_yt
     )
     app = create_app(svc, manage_lifecycle=False)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="https://h") as c:

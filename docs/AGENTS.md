@@ -1,6 +1,6 @@
-# Working on yofun
+# Working on jukebox
 
-## Module map (`src/yofun/`)
+## Module map (`src/jukebox/`)
 
 | Module | Owns | Must not |
 | --- | --- | --- |
@@ -16,8 +16,8 @@
 ## Invariants
 
 - **Identity** comes only from `X-Auth-Email` / `X-Auth-Roles`, and only from
-  peers in `YOFUN_TRUSTED_PROXIES`. `YOFUN_AUTH_MODE=dev` (everyone is an
-  admin) refuses to start when `YOFUN_TRUSTED_PROXIES` is set, i.e. behind a real gateway.
+  peers in `JUKEBOX_TRUSTED_PROXIES`. `JUKEBOX_AUTH_MODE=dev` (everyone is an
+  admin) refuses to start when `JUKEBOX_TRUSTED_PROXIES` is set, i.e. behind a real gateway.
 - **Writes** are JSON-only, with an `Origin` check (`web.guard`). SSO cookies are
   shared across sibling subdomains, so "same-site" isn't enough.
 - **OwnTone's `trusted_networks`** are address *string prefixes* (`"10.77.11."`),
@@ -41,7 +41,7 @@
   screenshots use Playwright's `chrome-headless-shell`.
 - `--virtual-time-budget` never finishes on this page (SSE keeps it busy); use
   `--timeout=6000` for screenshots.
-- OwnTone pause/resume on URL streams loses progress, so yofun "pauses" with a
+- OwnTone pause/resume on URL streams loses progress, so jukebox "pauses" with a
   stop and resumes by restarting at the remembered position.
 
 ## Commands
