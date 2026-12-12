@@ -12,9 +12,12 @@ listeners never load YouTube's player, ads or trackers.
 
 - **Family contribution.** Search YouTube or paste any YouTube link (watch, youtu.be,
   Shorts, YouTube Music). Pick a display name; the queue shows who asked for what.
-- **Voting.** Songs are ordered by votes, then by who asked first. Adding a song
-  that's already queued counts as a vote. Withdrawing your only vote on your own
-  request removes it.
+- **Up and down votes.** Everyone gets one vote per queued song, up or down. Songs
+  are ordered by score (ups minus downs), then by who asked first. Adding a song
+  that's already queued votes it up. You can't vote your own request down (remove
+  it instead), and withdrawing your only vote on it removes it.
+- **Song-only search.** Artist searches leave out "full album", "greatest hits",
+  "playlist" and "hours non-stop" compilations and anything over the length limit.
 - **Fair skipping.** Whoever added the song (or an admin) skips at once. Anyone
   else votes to skip; half of the people active in the last 10 minutes, rounded up,
   is enough.
@@ -22,7 +25,8 @@ listeners never load YouTube's player, ads or trackers.
   before (never the last 25, never songs an admin excluded). A real request
   replaces a waiting Auto-DJ pick.
 - **No ads, no YouTube in the browser.** yt-dlp fetches the audio on the server
-  and jukebox serves it. Pages load only jukebox's own scripts, under a strict CSP.
+  and Jukebox serves it. Pages load only Jukebox's own scripts and font, under a
+  strict CSP.
   [SponsorBlock](https://sponsor.ajay.app) cuts the non-music intro, sponsor reads
   and "like and subscribe" segments out of each file.
 - **Outputs.**
@@ -36,6 +40,9 @@ listeners never load YouTube's player, ads or trackers.
     queue.
 - **Live updates.** Server-sent events; every open phone sees votes and progress
   immediately.
+- **Looks like a jukebox.** An arched neon cabinet with a spinning record, icon
+  controls, and binolabs.com's light/dark convention (follows the system; the ◐
+  button pins a choice).
 
 ## How it fits together
 
