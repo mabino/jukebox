@@ -1,0 +1,80 @@
+# End-to-end: the real yofun image driving real OwnTone, with a fifo "speaker".
+# Run via `make e2e` (scripts/e2e.sh). Mirrors the homelab hardening and network
+# split: front (gateway <-> yofun), audio (yofun <-> OwnTone), lan (OwnTone's
+# LAN side, where untrusted devices live).
+name: yofun-e2e
+services:
+  volume-init:
+    image: alpine:3.21
+    command: ["sh", "-c", "chown 1000:1000 /data /owntone-cache"]
+    volumes:
+      - yofun_data:/data
+      - owntone_cache:/owntone-cache
+
+  yofun:
+    build: ../..
+    depends_on:
+      volume-init:
+        condition: service_completed_successfully
+    environment:
+      # Production auth path: the e2e client sends the gateway's identity headers,
+      # and arrives from the front network's gateway address (trusted below).
+      YOFUN_AUTH_MODE: headers
+      YOFUN_OWNTONE_URL: http://owntone:3689
+      YOFUN_AUDIO_BASE_URL: http://yofun:8081
+      YOFUN_TRUSTED_PROXIES: 10.77.10.0/28
+      YOFUN_SPONSORBLOCK: "off"
+    read_only: true
+    tmpfs: ["/tmp:mode=1777,size=64m"]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    volumes:
+      - yofun_data:/data
+      - ../fixtures:/fixtures:ro
+    ports:
+      - "127.0.0.1:18080:8080"
+    networks: [front, audio]
+
+  owntone:
+    image: owntone/owntone:29.4
+    depends_on:
+      volume-init:
+        condition: service_completed_successfully
+    environment:
+      UID: "1000"
+      GID: "1000"
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, SYS_CHROOT, KILL]
+    volumes:
+      - ./.owntone.e2e.conf:/etc/owntone/owntone.conf:ro
+      - owntone_cache:/var/cache/owntone
+    networks: [audio, lan]
+
+  # Drains the fifo output like a speaker would.
+  fifo-reader:
+    image: alpine:3.21
+    command: ["sh", "-c", "while true; do cat /c/fifo > /dev/null 2>&1 || sleep 0.5; done"]
+    volumes:
+      - owntone_cache:/c
+
+  # Stands in for an untrusted device on the LAN.
+  lan-probe:
+    image: curlimages/curl:8.11.1
+    entrypoint: ["sleep", "3600"]
+    networks: [lan]
+
+volumes:
+  yofun_data:
+  owntone_cache:
+
+networks:
+  front:
+    ipam:
+      config: [{subnet: 10.77.10.0/28}]
+  audio:
+    internal: true
+    ipam:
+      config: [{subnet: 10.77.11.0/24}]
+  lan:
+    ipam:
+      config: [{subnet: 10.77.12.0/28}]
