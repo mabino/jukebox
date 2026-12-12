@@ -45,6 +45,7 @@ services:
       GID: "1000"
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, SYS_CHROOT, KILL]
+    security_opt: ["no-new-privileges:true"]
     volumes:
       - ./.owntone.e2e.conf:/etc/owntone/owntone.conf:ro
       - owntone_cache:/var/cache/owntone
