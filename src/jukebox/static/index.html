@@ -45,8 +45,6 @@
   <main>
     <div class="cabinet">
       <div class="cabinet-inner">
-        <div class="marquee" aria-hidden="true">Jukebox</div>
-
         <section id="now" class="now" aria-live="polite">
           <div class="record" aria-hidden="true">
             <img id="now-art" class="record-label" alt="" hidden>
@@ -73,13 +71,13 @@
 
         <nav class="tabs" role="tablist">
           <button role="tab" id="tab-queue" aria-controls="panel-queue" aria-selected="true">
-            <svg class="i" aria-hidden="true"><use href="#i-queue"/></svg><span>Up next</span><span id="queue-count" class="count"></span>
-          </button>
-          <button role="tab" id="tab-add" aria-controls="panel-add" aria-selected="false">
-            <svg class="i" aria-hidden="true"><use href="#i-search"/></svg><span>Find songs</span>
+            <svg class="i" aria-hidden="true"><use href="#i-queue"/></svg><span>Playlist</span><span id="queue-count" class="count"></span>
           </button>
           <button role="tab" id="tab-watchlist" aria-controls="panel-watchlist" aria-selected="false">
-            <svg class="i" aria-hidden="true"><use href="#i-video"/></svg><span>Watchlist</span>
+            <svg class="i" aria-hidden="true"><use href="#i-video"/></svg><span>Watchlist</span><span id="watchlist-count" class="count"></span>
+          </button>
+          <button role="tab" id="tab-add" aria-controls="panel-add" aria-selected="false">
+            <svg class="i" aria-hidden="true"><use href="#i-search"/></svg><span>Add Songs &amp; Videos</span>
           </button>
           <button role="tab" id="tab-speakers" aria-controls="panel-speakers" aria-selected="false">
             <svg class="i" aria-hidden="true"><use href="#i-speaker"/></svg><span>Speakers</span>
@@ -88,25 +86,12 @@
 
         <section id="panel-queue" class="panel" role="tabpanel" aria-labelledby="tab-queue">
           <ol id="queue" class="list"></ol>
-          <p id="queue-empty" class="empty" hidden>Nothing queued yet. Find a song and press <svg class="i inline" aria-label="plus"><use href="#i-plus"/></svg>.</p>
+          <p id="queue-empty" class="empty" hidden>Nothing queued yet. Open Add Songs &amp; Videos to add a song.</p>
           <details class="history">
             <summary><svg class="i" aria-hidden="true"><use href="#i-history"/></svg>Recently played</summary>
             <ol id="history" class="list compact"></ol>
           </details>
           <p class="hint">Vote songs up or down to change the order. Adding a song that's already queued votes it up. To skip someone else's song, about half the people here need to press skip.</p>
-        </section>
-
-        <section id="panel-add" class="panel" role="tabpanel" aria-labelledby="tab-add" hidden>
-          <form id="search-form" class="search" role="search">
-            <svg class="i search-icon" aria-hidden="true"><use href="#i-search"/></svg>
-            <input id="search-input" type="search" name="q" autocomplete="off" enterkeyhint="search"
-                   placeholder="Song, artist, or a YouTube link" aria-label="Search YouTube" required>
-            <button class="round accent" type="submit" aria-label="Search">
-              <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
-            </button>
-          </form>
-          <p id="search-status" class="meta"></p>
-          <ol id="results" class="list"></ol>
         </section>
 
         <section id="panel-watchlist" class="panel" role="tabpanel" aria-labelledby="tab-watchlist" hidden>
@@ -120,13 +105,28 @@
             </button>
           </form>
           <p id="watch-status" class="meta" role="status"></p>
-          <p id="watch-empty" class="empty" hidden>Paste a link above to suggest a video for the family.</p>
+          <h3 class="section-heading">Up Next <span id="watch-upnext-count" class="count"></span></h3>
+          <p id="watch-empty" class="empty" hidden>Nothing up next yet. Paste a link above or use Add Songs &amp; Videos.</p>
           <ol id="watchlist" class="list"></ol>
-          <details id="watched" class="history" hidden>
-            <summary><svg class="i" aria-hidden="true"><use href="#i-history"/></svg>Watched <span id="watched-count"></span></summary>
+          <details id="watched" class="history">
+            <summary><svg class="i" aria-hidden="true"><use href="#i-history"/></svg>Recently played <span id="watched-count" class="count"></span></summary>
+            <p id="watched-empty" class="empty" hidden>No recently played videos yet.</p>
             <ol id="watched-list" class="list"></ol>
           </details>
-          <p class="hint">Tap a video to open it on YouTube. Votes set the order. The check mark moves a video to Watched for everyone.</p>
+          <p class="hint">Tap a video to open it on YouTube. Votes set the order. The check mark moves a video to Recently played for everyone.</p>
+        </section>
+
+        <section id="panel-add" class="panel" role="tabpanel" aria-labelledby="tab-add" hidden>
+          <form id="search-form" class="search" role="search">
+            <svg class="i search-icon" aria-hidden="true"><use href="#i-search"/></svg>
+            <input id="search-input" type="search" name="q" autocomplete="off" enterkeyhint="search"
+                   placeholder="Song, video, artist, or a YouTube link" aria-label="Search YouTube" required>
+            <button class="round accent" type="submit" aria-label="Search">
+              <svg class="i" aria-hidden="true"><use href="#i-search"/></svg>
+            </button>
+          </form>
+          <p id="search-status" class="meta"></p>
+          <ol id="results" class="list"></ol>
         </section>
 
         <section id="panel-speakers" class="panel" role="tabpanel" aria-labelledby="tab-speakers" hidden>

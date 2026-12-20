@@ -213,18 +213,27 @@ class Jukebox:
 
     # ------------------------------------------------------------------ watchlist
 
-    async def add_video(self, email: str, video_id: str, is_short: bool) -> dict[str, Any]:
+    async def add_video(
+        self, email: str, video_id: str, is_short: bool, info: VideoInfo | None = None
+    ) -> dict[str, Any]:
         """Save a link or upvote an existing suggestion without starting playback."""
         existing = self.db.one("SELECT id FROM watchlist WHERE video_id = ?", (video_id,))
         if existing:
             item_id = existing["id"]
         else:
-            info = self.known_track(video_id) or await self.yt.lookup(video_id)
+            video_info = info or self.known_track(video_id) or await self.yt.lookup(video_id)
             # Another phone may have saved the same video while lookup was in flight.
             cur = self.db.run(
                 "INSERT INTO watchlist (video_id, is_short, title, channel, duration_s, added_by) "
                 "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (video_id) DO NOTHING",
-                (video_id, is_short, info.title, info.channel, info.duration_s, email),
+                (
+                    video_id,
+                    is_short,
+                    video_info.title,
+                    video_info.channel,
+                    video_info.duration_s,
+                    email,
+                ),
             )
             if cur.rowcount:
                 item_id = int(cur.lastrowid or 0)
@@ -235,6 +244,84 @@ class Jukebox:
         self.vote_video(email, item_id, 1)
         return {"item_id": item_id, "already_saved": existing is not None}
 
+    async def set_item_mode(
+        self,
+        email: str,
+        is_admin: bool,
+        video_id: str,
+        mode: str,
+        *,
+        is_short: bool = False,
+        info: VideoInfo | None = None,
+    ) -> dict[str, Any]:
+        """Set whether a video is in Playlist ('song'), Watchlist ('video'), or 'both'."""
+        if mode not in ("song", "video", "both"):
+            raise JukeboxError("mode must be song, video, or both", 422)
+        self.touch(email)
+        want_song = mode in ("song", "both")
+        want_video = mode in ("video", "both")
+
+        queued = self.db.one(
+            "SELECT id, added_by FROM queue_items WHERE video_id = ? AND status = 'queued'",
+            (video_id,),
+        )
+        playing = self.now is not None and self.now.video_id == video_id
+        watch_row = self.db.one(
+            "SELECT id, added_by, watched_at, title, channel, duration_s "
+            "FROM watchlist WHERE video_id = ?",
+            (video_id,),
+        )
+        in_watchlist = watch_row is not None and watch_row["watched_at"] is None
+
+        # Validate removals before mutating so a failed check never leaves half-applied state.
+        if not want_song:
+            if playing:
+                raise JukeboxError("That song is playing right now; skip it instead.", 409)
+            if queued and not is_admin and queued["added_by"] not in (email, AUTODJ):
+                raise JukeboxError(
+                    "Only the person who added a song (or an admin) can remove it.", 403
+                )
+        if not want_video and in_watchlist:
+            assert watch_row is not None
+            if not is_admin and watch_row["added_by"] != email:
+                raise JukeboxError(
+                    "Only the person who added a video or an admin can remove it.", 403
+                )
+
+        resolved_info = info
+        if want_song and not queued and not playing:
+            if resolved_info is None:
+                resolved_info = self.known_track(video_id)
+            if resolved_info is None and watch_row is not None:
+                resolved_info = VideoInfo(
+                    video_id,
+                    watch_row["title"],
+                    watch_row["channel"],
+                    int(watch_row["duration_s"]),
+                )
+            if resolved_info is None:
+                resolved_info = await self.yt.lookup(video_id)
+            await self.add(email, resolved_info)
+
+        if want_video and not in_watchlist:
+            if watch_row is not None:
+                self.db.run(
+                    "UPDATE watchlist SET watched_at = NULL WHERE id = ?",
+                    (watch_row["id"],),
+                )
+                self.vote_video(email, int(watch_row["id"]), 1)
+            else:
+                await self.add_video(email, video_id, is_short, info=resolved_info)
+
+        if not want_song and queued:
+            self._set_status(int(queued["id"]), "removed")
+        if not want_video and in_watchlist:
+            assert watch_row is not None
+            self.db.run("DELETE FROM watchlist WHERE id = ?", (watch_row["id"],))
+
+        self.hub.changed()
+        return {"ok": True, "mode": mode}
+
     def _watchlist_item(self, item_id: int) -> sqlite3.Row:
         item = self.db.one("SELECT added_by, watched_at FROM watchlist WHERE id = ?", (item_id,))
         if item is None:
@@ -244,7 +331,9 @@ class Jukebox:
     def vote_video(self, email: str, item_id: int, value: int) -> None:
         item = self._watchlist_item(item_id)
         if item["watched_at"] is not None:
-            raise JukeboxError("Already watched. Restore it under Watched to vote again.", 409)
+            raise JukeboxError(
+                "Already watched. Restore it under Recently played to vote again.", 409
+            )
         if value == -1 and item["added_by"] == email:
             raise JukeboxError("You can remove your video instead of voting it down.", 409)
         if value:

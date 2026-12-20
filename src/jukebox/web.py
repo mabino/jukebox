@@ -90,7 +90,14 @@ class AddBody(BaseModel):
 
 
 class WatchlistBody(BaseModel):
-    url: str = Field(min_length=1, max_length=2048)
+    url: str | None = Field(default=None, min_length=1, max_length=2048)
+    video_id: str | None = Field(default=None, min_length=11, max_length=11)
+    is_short: bool = False
+
+
+class ItemModeBody(BaseModel):
+    mode: Literal["song", "video", "both"]
+    is_short: bool = False
 
 
 class WatchedBody(BaseModel):
@@ -336,10 +343,32 @@ def create_app(services: Services, *, manage_lifecycle: bool = True) -> FastAPI:
     @app.post("/api/watchlist")
     async def add_video(body: WatchlistBody, me: Me) -> dict[str, Any]:
         limited(search_limit, me)
-        link = parse_video_link(body.url)
-        if link is None:
+        if body.url is not None:
+            link = parse_video_link(body.url)
+            if link is None:
+                raise HTTPException(422, "Paste a YouTube video or Shorts link.")
+            video_id, is_short = link
+        elif body.video_id is not None and VIDEO_ID.match(body.video_id):
+            video_id, is_short = body.video_id, body.is_short
+        else:
             raise HTTPException(422, "Paste a YouTube video or Shorts link.")
-        return await jukebox.add_video(me.email, *link)
+        info = _search_hit(search_cache, video_id)
+        return await jukebox.add_video(me.email, video_id, is_short, info=info)
+
+    @app.post("/api/items/{video_id}/mode")
+    async def set_item_mode(video_id: str, body: ItemModeBody, me: Me) -> dict[str, Any]:
+        limited(write_limit, me)
+        if not VIDEO_ID.match(video_id):
+            raise HTTPException(422, "bad video id")
+        info = _search_hit(search_cache, video_id)
+        return await jukebox.set_item_mode(
+            me.email,
+            me.is_admin,
+            video_id,
+            body.mode,
+            is_short=body.is_short,
+            info=info,
+        )
 
     @app.post("/api/watchlist/{item_id}/vote")
     async def vote_video(item_id: int, body: VoteBody, me: Me) -> dict[str, bool]:
@@ -367,10 +396,14 @@ def create_app(services: Services, *, manage_lifecycle: bool = True) -> FastAPI:
         if not q:
             return {"results": []}
         limited(search_limit, me)
-        video_id = parse_video_id(q)
+        link = parse_video_link(q)
+        video_id = link[0] if link else parse_video_id(q)
+        is_short = link[1] if link else False
         if video_id:
             info = jukebox.known_track(video_id) or await services.jukebox.yt.lookup(video_id)
-            return {"results": [info.as_dict()]}
+            item = info.as_dict()
+            item["is_short"] = is_short
+            return {"results": [item]}
         key = q.lower()
         hit = search_cache.get(key)
         if hit and hit[0] > time.monotonic():
