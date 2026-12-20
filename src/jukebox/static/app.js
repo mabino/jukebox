@@ -4,7 +4,8 @@
 const $ = (id) => document.getElementById(id);
 let state = null;
 let stateAt = 0;
-let queuedIds = new Map(); // video_id -> my vote (-1, 0, 1) for songs queued or playing
+let queuedById = new Map(); // video_id -> queue item (or { playing: true, my_vote: 1 })
+let watchById = new Map(); // video_id -> unwatched watchlist item
 
 // ------------------------------------------------------------------ helpers
 
@@ -116,7 +117,7 @@ function button(label, onClick, cls = "btn small", iconName = "") {
 
 // ------------------------------------------------------------------ tabs
 
-const tabs = ["queue", "add", "watchlist", "speakers"];
+const tabs = ["queue", "watchlist", "add", "speakers"];
 function showTab(name) {
   for (const t of tabs) {
     $(`tab-${t}`).setAttribute("aria-selected", String(t === name));
@@ -179,9 +180,11 @@ function render() {
   pause.setAttribute("aria-label", state.paused ? "Play" : "Pause");
   pause.title = state.paused ? "Play" : "Pause";
 
-  // Queue
-  queuedIds = new Map(state.queue.map((q) => [q.video_id, q.my_vote]));
-  if (now) queuedIds.set(now.video_id, 1);
+  // Playlist & Watchlist membership maps (used by mode toggles & search results)
+  queuedById = new Map(state.queue.map((q) => [q.video_id, q]));
+  if (now) queuedById.set(now.video_id, { ...now, playing: true, my_vote: 1, can_remove: false });
+  watchById = new Map(state.watchlist.filter((v) => !v.watched).map((v) => [v.video_id, v]));
+
   const list = $("queue");
   list.replaceChildren(...state.queue.map(queueRow));
   $("queue-empty").hidden = state.queue.length > 0;
@@ -237,23 +240,101 @@ function voter(q, collection) {
   return box;
 }
 
+function modeToggle(item) {
+  const qItem = queuedById.get(item.video_id);
+  const wItem = watchById.get(item.video_id);
+  const inPlaylist = Boolean(qItem);
+  const inWatchlist = Boolean(wItem);
+  const current = inPlaylist && inWatchlist ? "both" : inPlaylist ? "song" : "video";
+  const maxS = state ? state.settings.max_minutes * 60 : Infinity;
+  const tooLong = item.duration_s > maxS;
+  const noDuration = !item.duration_s || item.duration_s <= 0;
+
+  const group = document.createElement("div");
+  group.className = "mode-toggle";
+  group.setAttribute("role", "group");
+  group.setAttribute("aria-label", "Item type");
+
+  const choices = [
+    { mode: "song", label: "Song" },
+    { mode: "video", label: "Video" },
+    { mode: "both", label: "Both" },
+  ];
+
+  for (const { mode, label } of choices) {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    const active = current === mode;
+    b.setAttribute("aria-pressed", String(active));
+
+    let disabledReason = "";
+    if (!active) {
+      const needsSong = (mode === "song" || mode === "both") && !inPlaylist;
+      const dropsSong = mode === "video" && inPlaylist;
+      const dropsVideo = mode === "song" && inWatchlist;
+      if (needsSong && noDuration) {
+        disabledReason = "Videos without a known length can't be added to Playlist";
+      } else if (needsSong && tooLong) {
+        disabledReason = `Songs can be at most ${state.settings.max_minutes} minutes long`;
+      } else if (dropsSong && qItem?.playing) {
+        disabledReason = "Playing right now; skip it instead";
+      } else if (dropsSong && !qItem?.can_remove) {
+        disabledReason = "Only the person who added this song or an admin can remove it from Playlist";
+      } else if (dropsVideo && !wItem?.can_remove) {
+        disabledReason = "Only the person who added this video or an admin can remove it from Watchlist";
+      }
+    }
+
+    if (disabledReason) {
+      b.disabled = true;
+      b.title = disabledReason;
+    } else {
+      b.title = active ? `Currently in ${label}` : `Switch to ${label}`;
+      b.addEventListener("click", async () => {
+        if (active) return;
+        for (const btn of group.querySelectorAll("button")) btn.disabled = true;
+        try {
+          await api("POST", `/api/items/${item.video_id}/mode`, {
+            mode,
+            is_short: Boolean(item.is_short),
+          });
+          const msg = mode === "both"
+            ? "Saved as both Song & Video."
+            : mode === "song"
+              ? "Moved to Playlist (Song only)."
+              : "Moved to Watchlist (Video only).";
+          toast(msg);
+        } catch (e) {
+          toast(e.message);
+          render();
+        }
+      });
+    }
+    group.append(b);
+  }
+  return group;
+}
+
 function queueRow(q) {
   const actions = [voter(q, "queue")];
   if (q.can_remove) {
-    actions.push(iconButton("close", "Remove from queue", async () => {
+    actions.push(iconButton("close", "Remove from Playlist", async () => {
       await api("DELETE", `/api/queue/${q.item_id}`);
     }, "icon-btn"));
   }
   const tags = [];
   if (q.is_autodj) tags.push("auto-dj");
   if (!q.ready) tags.push("downloading");
-  return row({
+  const li = row({
     thumbnail: q.thumbnail,
     title: q.title,
     meta: `${fmt(q.duration_s)} · ${q.mine ? "you" : q.added_by}`,
     tags,
     actions,
   });
+  li.querySelector(".row-body").append(modeToggle(q));
+  return li;
 }
 
 function tick() {
@@ -315,45 +396,95 @@ function renderResults() {
 
 function resultRow(r) {
   const tooLong = state && r.duration_s > state.settings.max_minutes * 60;
-  const add = iconButton("plus", "Add to the queue", async () => {
+  const noDuration = !r.duration_s || r.duration_s <= 0;
+  const songBlocked = tooLong || noDuration;
+
+  const songBtn = button("Add Song", async () => {
     const res = await api("POST", "/api/queue", { video_id: r.video_id });
-    toast(res.already_queued ? "Already queued: you voted it up." : "Added to the queue!");
-  }, "round accent");
-  add.dataset.videoId = r.video_id;
-  styleAddButton(add);
-  if (tooLong) {
-    add.disabled = true;
-    add.title = `Longer than ${state.settings.max_minutes} minutes`;
-    add.setAttribute("aria-label", add.title);
+    toast(res.already_queued ? "Already in Playlist: you voted it up." : "Added to Playlist!");
+  }, "btn small", "plus");
+  songBtn.dataset.videoId = r.video_id;
+  songBtn.dataset.action = "song";
+  songBtn.dataset.blocked = songBlocked ? "1" : "";
+
+  const videoBtn = button("Add Video", async () => {
+    const res = await api("POST", "/api/watchlist", {
+      video_id: r.video_id,
+      is_short: Boolean(r.is_short),
+    });
+    toast(res.already_saved ? "Already on Watchlist: you voted it up." : "Added to Watchlist!");
+  }, "btn small ghost", "video");
+  videoBtn.dataset.videoId = r.video_id;
+  videoBtn.dataset.action = "video";
+
+  const bothBtn = button("Add as Both", async () => {
+    await api("POST", `/api/items/${r.video_id}/mode`, {
+      mode: "both",
+      is_short: Boolean(r.is_short),
+    });
+    toast("Added to Playlist & Watchlist!");
+  }, "btn small ghost", "plus");
+  bothBtn.dataset.videoId = r.video_id;
+  bothBtn.dataset.action = "both";
+  bothBtn.dataset.blocked = songBlocked ? "1" : "";
+
+  for (const b of [songBtn, videoBtn, bothBtn]) styleResultButton(b);
+
+  if (songBlocked) {
+    const reason = tooLong
+      ? `Longer than ${state.settings.max_minutes} minutes`
+      : "No known length";
+    for (const b of [songBtn, bothBtn]) {
+      b.disabled = true;
+      b.title = reason;
+      b.setAttribute("aria-label", `${b.textContent} (${reason})`);
+    }
   }
-  return row({
+
+  const tags = [];
+  if (r.is_short) tags.push("Short");
+  if (tooLong) tags.push("too long for Playlist");
+
+  const li = row({
     thumbnail: r.thumbnail,
     title: r.title,
-    meta: `${fmt(r.duration_s)} · ${r.channel}`,
-    tags: tooLong ? ["too long"] : [],
-    actions: [add],
+    meta: `${r.duration_s ? fmt(r.duration_s) + " · " : ""}${r.channel}`,
+    tags,
+    actions: [],
   });
+  li.classList.add("result-row");
+  const actionBar = li.querySelector(".row-actions");
+  actionBar.classList.add("add-actions");
+  actionBar.append(songBtn, videoBtn, bothBtn);
+  return li;
 }
 
-// + adds a song; for a queued song it becomes an upvote, and a check once you have.
-function styleAddButton(b) {
+function styleResultButton(b) {
   const id = b.dataset.videoId;
-  let name = "plus";
-  let label = "Add to the queue";
-  if (queuedIds.has(id)) {
-    const voted = queuedIds.get(id) === 1;
-    name = voted ? "check" : "up";
-    label = voted ? "Queued, with your vote" : "Already queued: vote it up";
+  const action = b.dataset.action;
+  const inQueue = queuedById.has(id);
+  const inWatch = watchById.has(id);
+  let active = false;
+  let iconName = action === "video" ? "video" : "plus";
+
+  if (action === "song" && inQueue) {
+    active = true;
+    iconName = queuedById.get(id)?.my_vote === 1 ? "check" : "up";
+  } else if (action === "video" && inWatch) {
+    active = true;
+    iconName = watchById.get(id)?.my_vote === 1 ? "check" : "up";
+  } else if (action === "both" && inQueue && inWatch) {
+    active = true;
+    iconName = "check";
   }
-  setIcon(b, name);
-  b.setAttribute("aria-label", label);
-  b.title = label;
-  b.classList.toggle("accent", name !== "check");
+
+  setIcon(b, iconName);
+  b.classList.toggle("added", active);
 }
 
 function refreshResultButtons() {
   for (const b of $("results").querySelectorAll("button[data-video-id]")) {
-    if (!b.title.startsWith("Longer than")) styleAddButton(b);
+    if (!b.dataset.blocked) styleResultButton(b);
   }
 }
 
@@ -382,10 +513,12 @@ $("watch-form").addEventListener("submit", async (ev) => {
 function renderWatchlist() {
   const pending = state.watchlist.filter((v) => !v.watched);
   const watched = state.watchlist.filter((v) => v.watched);
+  $("watchlist-count").textContent = pending.length ? `(${pending.length})` : "";
+  $("watch-upnext-count").textContent = pending.length ? `(${pending.length})` : "";
   $("watch-empty").hidden = pending.length > 0;
   $("watchlist").replaceChildren(...pending.map(videoRow));
-  $("watched").hidden = !watched.length;
-  $("watched-count").textContent = `(${watched.length})`;
+  $("watched-count").textContent = watched.length ? `(${watched.length})` : "";
+  $("watched-empty").hidden = watched.length > 0;
   $("watched-list").replaceChildren(...watched.map(videoRow));
 }
 
@@ -393,11 +526,11 @@ function videoRow(v) {
   const path = `/api/watchlist/${v.item_id}`;
   const actions = v.watched ? [] : [voter(v, "watchlist")];
   actions.push(iconButton(v.watched ? "refresh" : "check",
-    v.watched ? "Restore to watchlist" : "Mark watched for everyone", async () => {
+    v.watched ? "Restore to Up Next" : "Move to Recently played for everyone", async () => {
       await api("POST", `${path}/watched`, { watched: !v.watched });
     }));
   if (v.can_remove) {
-    actions.push(iconButton("close", "Remove from watchlist", async () => {
+    actions.push(iconButton("close", "Remove from Watchlist", async () => {
       await api("DELETE", path);
     }, "icon-btn"));
   }
@@ -416,7 +549,11 @@ function videoRow(v) {
   link.rel = "noopener noreferrer";
   link.title = `Open on YouTube — ${v.title}`;
   link.append(li.querySelector(".thumb"), li.querySelector(".row-body"));
-  li.prepend(link);
+  const main = document.createElement("div");
+  main.className = "watch-main";
+  main.append(link);
+  if (!v.watched) main.append(modeToggle(v));
+  li.prepend(main);
   return li;
 }
 

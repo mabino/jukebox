@@ -435,3 +435,78 @@ async def test_concurrent_watchlist_additions_survive_restart(
         reopened.db.close()
         if reopened.http:
             await reopened.http.aclose()
+
+
+async def test_add_video_by_id_and_toggle_item_modes(
+    client: httpx.AsyncClient, fake_yt: FakeYouTube
+) -> None:
+    """Verify Add as Both and post-add toggling between Song, Video, and Both."""
+    other = {"X-Auth-Email": "other@x.com"}
+    fake_yt.catalog[vid(1)] = VideoInfo(vid(1), "Normal track", "Band", 180)
+    fake_yt.catalog[vid(2)] = VideoInfo(vid(2), "Hour doc", "TV", 3600)
+
+    # Search by Shorts URL preserves is_short flag
+    r = await client.get(
+        "/api/search", headers=MEMBER, params={"q": f"https://youtube.com/shorts/{vid(1)}"}
+    )
+    assert r.status_code == 200
+    assert r.json()["results"][0]["is_short"] is True
+
+    # Add Video directly by video_id
+    r = await client.post(
+        "/api/watchlist", headers=MEMBER, json={"video_id": vid(1), "is_short": True}
+    )
+    assert r.status_code == 200 and not r.json()["already_saved"]
+
+    # Toggle Video -> Both (adds to Playlist, keeps in Watchlist)
+    r = await client.post(f"/api/items/{vid(1)}/mode", headers=MEMBER, json={"mode": "both"})
+    assert r.status_code == 200
+    state = (await client.get("/api/state", headers=MEMBER)).json()
+    assert [q["video_id"] for q in state["queue"]] == [vid(1)]
+    assert [w["video_id"] for w in state["watchlist"] if not w["watched"]] == [vid(1)]
+
+    # Non-owner cannot drop someone else's Playlist song or Watchlist video via mode toggle
+    assert (
+        await client.post(f"/api/items/{vid(1)}/mode", headers=other, json={"mode": "video"})
+    ).status_code == 403
+    assert (
+        await client.post(f"/api/items/{vid(1)}/mode", headers=other, json={"mode": "song"})
+    ).status_code == 403
+
+    # Owner toggles Both -> Song (removes from Watchlist, keeps in Playlist)
+    r = await client.post(f"/api/items/{vid(1)}/mode", headers=MEMBER, json={"mode": "song"})
+    assert r.status_code == 200
+    state = (await client.get("/api/state", headers=MEMBER)).json()
+    assert [q["video_id"] for q in state["queue"]] == [vid(1)]
+    assert state["watchlist"] == []
+
+    # Owner toggles Song -> Video (adds to Watchlist, removes from Playlist)
+    r = await client.post(f"/api/items/{vid(1)}/mode", headers=MEMBER, json={"mode": "video"})
+    assert r.status_code == 200
+    state = (await client.get("/api/state", headers=MEMBER)).json()
+    assert state["queue"] == []
+    assert [w["video_id"] for w in state["watchlist"] if not w["watched"]] == [vid(1)]
+
+    # Overlong video can be added to Watchlist, but toggling to Song/Both fails without losing it
+    r = await client.post("/api/watchlist", headers=MEMBER, json={"video_id": vid(2)})
+    assert r.status_code == 200
+    r = await client.post(f"/api/items/{vid(2)}/mode", headers=MEMBER, json={"mode": "song"})
+    assert r.status_code == 400
+    state = (await client.get("/api/state", headers=MEMBER)).json()
+    assert vid(2) in [w["video_id"] for w in state["watchlist"] if not w["watched"]]
+    assert state["queue"] == []
+
+
+async def test_index_ui_layout_and_labels(client: httpx.AsyncClient) -> None:
+    """Guard against regressions in header, tab order/labels, and Watchlist sections."""
+    r = await client.get("/", headers=MEMBER)
+    assert r.status_code == 200
+    html = r.text
+    assert 'class="marquee"' not in html
+    playlist_pos = html.index("<span>Playlist</span>")
+    watchlist_pos = html.index("<span>Watchlist</span>")
+    add_pos = html.index("<span>Add Songs &amp; Videos</span>")
+    speakers_pos = html.index("<span>Speakers</span>")
+    assert playlist_pos < watchlist_pos < add_pos < speakers_pos
+    assert "Up Next" in html
+    assert "Recently played" in html
