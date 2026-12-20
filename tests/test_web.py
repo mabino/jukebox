@@ -318,3 +318,120 @@ async def test_events_stream_pushes_state_changes(services: Services) -> None:
     finally:
         server.should_exit = True
         await task
+
+
+async def test_shared_watchlist_is_independent_of_music(
+    client: httpx.AsyncClient, services: Services, fake_yt: FakeYouTube
+) -> None:
+    fake_yt.catalog[vid(1)] = VideoInfo(vid(1), "Full documentary", "TV", 5000)
+    await client.post("/api/me", headers=MEMBER, json={"nickname": "Sam"})
+    url = f"https://www.youtube.com/watch?v={vid(1)}&list=PL123&t=10"
+    r = await client.post("/api/watchlist", headers=MEMBER, json={"url": url})
+    assert r.status_code == 200 and not r.json()["already_saved"]
+    first_id = r.json()["item_id"]
+    short = f"https://m.youtube.com/shorts/{vid(2)}?si=abc"
+    r = await client.post("/api/watchlist", headers=ADMIN, json={"url": short})
+    second_id = r.json()["item_id"]
+    state = (await client.get("/api/state", headers=ADMIN)).json()
+    first, second = state["watchlist"]
+    assert first["item_id"] == first_id and first["added_by"] == "Sam"
+    assert first["duration_s"] == 5000 and not first["is_short"]
+    assert first["title"] == "Full documentary" and first["channel"] == "TV"
+    assert first["can_remove"] and not first["mine"] and first["my_vote"] == 0
+    assert second["is_short"] and second["mine"] and second["score"] == 1
+
+    # Share and watch URLs for the same Short count as one suggestion and one vote each.
+    for url in (f"youtu.be/{vid(2)}?si=abc", f"youtube.com/watch?v={vid(2)}"):
+        r = await client.post("/api/watchlist", headers=MEMBER, json={"url": url})
+        assert r.json() == {"item_id": second_id, "already_saved": True}
+    state = (await client.get("/api/state", headers=MEMBER)).json()
+    second, first = state["watchlist"]
+    assert second["item_id"] == second_id and second["score"] == 2 and second["my_vote"] == 1
+    assert second["is_short"] and not second["can_remove"]
+    assert first["mine"] and first["can_remove"]
+    assert not state["queue"] and state["now"] is None
+    assert not fake_yt.downloads and not fake_yt.searches
+    assert services.db.all("SELECT * FROM tracks") == []
+    assert services.jukebox.history() == []
+
+    path = f"/api/watchlist/{second_id}/vote"
+    assert (await client.post(path, headers=ADMIN, json={"value": -1})).status_code == 409
+    for value in (-1, 0):
+        assert (await client.post(path, headers=MEMBER, json={"value": value})).status_code == 200
+        first, second = (await client.get("/api/state", headers=MEMBER)).json()["watchlist"]
+        assert second["score"] == 1 + value and second["my_vote"] == value
+
+
+async def test_watchlist_watched_restore_and_remove(client: httpx.AsyncClient) -> None:
+    other = {"X-Auth-Email": "other@x.com"}
+    body = {"url": f"https://youtu.be/{vid(1)}"}
+    r = await client.post("/api/watchlist", headers=MEMBER, json=body)
+    path = f"/api/watchlist/{r.json()['item_id']}"
+    assert (await client.delete(path, headers=other | JSON)).status_code == 403
+    for watched in (True, False):
+        r = await client.post(path + "/watched", headers=other, json={"watched": watched})
+        assert r.status_code == 200
+        item = (await client.get("/api/state", headers=MEMBER)).json()["watchlist"][0]
+        assert item["watched"] is watched
+        if watched:
+            assert (
+                await client.post("/api/watchlist", headers=other, json=body)
+            ).status_code == 409
+
+    assert (await client.delete(path, headers=MEMBER | JSON)).status_code == 200
+    assert (await client.delete(path, headers=MEMBER | JSON)).status_code == 404
+    r = await client.post("/api/watchlist", headers=MEMBER, json=body)
+    path = f"/api/watchlist/{r.json()['item_id']}"
+    assert (await client.delete(path, headers=ADMIN | JSON)).status_code == 200
+    assert (await client.get("/api/state", headers=other)).json()["watchlist"] == []
+
+
+async def test_watchlist_requires_identity_and_valid_youtube_link(
+    client: httpx.AsyncClient,
+) -> None:
+    path = "/api/watchlist"
+    body = {"url": f"https://youtu.be/{vid(1)}"}
+    assert (await client.post(path, json=body)).status_code == 401
+    for url in (
+        "cat videos",
+        "https://www.youtube.com/playlist?list=PL123",
+        f"https://youtube.com.example.org/shorts/{vid(1)}",
+        f"ftp://youtu.be/{vid(1)}",
+        f"https://youtu.be/{vid(1)}/extra",
+        "https://www.youtube.com/shorts/invalid",
+    ):
+        r = await client.post(path, headers=MEMBER, json={"url": url})
+        assert r.status_code == 422
+    r = await client.post(path, headers=MEMBER, json={"url": f"https://youtu.be/{vid(123)}"})
+    assert r.status_code == 502
+    assert (await client.get("/api/state", headers=MEMBER)).json()["watchlist"] == []
+
+
+async def test_concurrent_watchlist_additions_survive_restart(
+    client: httpx.AsyncClient,
+    services: Services,
+    fake_yt: FakeYouTube,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    both_looking_up = asyncio.Barrier(2)
+
+    async def lookup(video_id: str) -> VideoInfo:
+        await asyncio.wait_for(both_looking_up.wait(), timeout=2)
+        return fake_yt.catalog[video_id]
+
+    monkeypatch.setattr(fake_yt, "lookup", lookup)
+    responses = await asyncio.gather(
+        client.post("/api/watchlist", headers=ADMIN, json={"url": f"youtu.be/{vid(3)}"}),
+        client.post("/api/watchlist", headers=MEMBER, json={"url": f"youtube.com/shorts/{vid(3)}"}),
+    )
+    assert {r.json()["already_saved"] for r in responses} == {True, False}
+    assert responses[0].json()["item_id"] == responses[1].json()["item_id"]
+
+    reopened = build_services(services.cfg, yt=fake_yt)
+    try:
+        (video,) = reopened.jukebox.state_for("kid@x.com", False)["watchlist"]
+        assert video["video_id"] == vid(3) and video["score"] == 2 and video["my_vote"] == 1
+    finally:
+        reopened.db.close()
+        if reopened.http:
+            await reopened.http.aclose()

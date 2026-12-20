@@ -41,6 +41,7 @@ from .youtube import (
     is_single_song,
     parse_extractor_args,
     parse_video_id,
+    parse_video_link,
 )
 
 log = logging.getLogger(__name__)
@@ -86,6 +87,14 @@ class TokenBucket:
 
 class AddBody(BaseModel):
     video_id: str = Field(min_length=11, max_length=11)
+
+
+class WatchlistBody(BaseModel):
+    url: str = Field(min_length=1, max_length=2048)
+
+
+class WatchedBody(BaseModel):
+    watched: bool
 
 
 class VoteBody(BaseModel):
@@ -321,6 +330,34 @@ def create_app(services: Services, *, manage_lifecycle: bool = True) -> FastAPI:
     @app.get("/api/history")
     async def history(me: Me) -> dict[str, Any]:
         return {"items": jukebox.history()}
+
+    # ------------------------------------------------------------ watchlist
+
+    @app.post("/api/watchlist")
+    async def add_video(body: WatchlistBody, me: Me) -> dict[str, Any]:
+        limited(search_limit, me)
+        link = parse_video_link(body.url)
+        if link is None:
+            raise HTTPException(422, "Paste a YouTube video or Shorts link.")
+        return await jukebox.add_video(me.email, *link)
+
+    @app.post("/api/watchlist/{item_id}/vote")
+    async def vote_video(item_id: int, body: VoteBody, me: Me) -> dict[str, bool]:
+        limited(write_limit, me)
+        jukebox.vote_video(me.email, item_id, body.value)
+        return {"ok": True}
+
+    @app.post("/api/watchlist/{item_id}/watched")
+    async def watched(item_id: int, body: WatchedBody, me: Me) -> dict[str, bool]:
+        limited(write_limit, me)
+        jukebox.set_watched(item_id, body.watched)
+        return {"ok": True}
+
+    @app.delete("/api/watchlist/{item_id}")
+    async def remove_video(item_id: int, me: Me) -> dict[str, bool]:
+        limited(write_limit, me)
+        jukebox.remove_video(me.email, item_id, me.is_admin)
+        return {"ok": True}
 
     # ------------------------------------------------------------ search & queue
 
