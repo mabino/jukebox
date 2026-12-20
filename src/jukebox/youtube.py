@@ -91,28 +91,38 @@ def thumbnail_url(video_id: str) -> str:
 def parse_video_id(text: str) -> str | None:
     """Extract a video id from a bare id or any common YouTube URL form."""
     text = text.strip()
-    if VIDEO_ID.match(text):
+    if VIDEO_ID.fullmatch(text):
         return text
-    if "://" not in text and (text.startswith(("youtu", "www.", "m.", "music."))):
+    link = parse_video_link(text)
+    return link[0] if link else None
+
+
+def parse_video_link(text: str) -> tuple[str, bool] | None:
+    """Return the video ID and whether the link uses YouTube's Shorts player."""
+    text = text.strip()
+    if "://" not in text:
         text = "https://" + text
     try:
         url = urlparse(text)
     except ValueError:
         return None
-    host = (url.hostname or "").lower()
+    if url.scheme not in ("http", "https"):
+        return None
+    host = url.netloc.lower()
+    path = url.path.removesuffix("/")
     candidate: str | None = None
     if host == "youtu.be":
-        candidate = url.path.lstrip("/").split("/")[0]
+        candidate = path.removeprefix("/")
     elif host in _YT_HOSTS:
-        if url.path == "/watch":
+        if path == "/watch":
             candidate = (parse_qs(url.query).get("v") or [""])[0]
         else:
             for prefix in _PATH_PREFIXES:
-                if url.path.startswith(prefix):
-                    candidate = url.path[len(prefix) :].split("/")[0]
+                if path.startswith(prefix):
+                    candidate = path[len(prefix) :]
                     break
-    if candidate and VIDEO_ID.match(candidate):
-        return candidate
+    if candidate and VIDEO_ID.fullmatch(candidate):
+        return candidate, path.startswith("/shorts/")
     return None
 
 

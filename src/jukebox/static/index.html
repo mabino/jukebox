@@ -15,6 +15,7 @@
 <body>
   <!-- Icon sprite: <svg class="i"><use href="#i-name"/></svg>. 24×24, filled. -->
   <svg width="0" height="0" class="sprite" aria-hidden="true" focusable="false">
+    <symbol id="i-video" viewBox="0 0 24 24"><path fill-rule="evenodd" d="M5 4h14a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H5a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3zm5 4v8l6-4z"/></symbol>
     <symbol id="i-play" viewBox="0 0 24 24"><path d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.9-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14z"/></symbol>
     <symbol id="i-pause" viewBox="0 0 24 24"><rect x="6" y="5" width="4" height="14" rx="1.2"/><rect x="14" y="5" width="4" height="14" rx="1.2"/></symbol>
     <symbol id="i-skip" viewBox="0 0 24 24"><path d="M5 6.2v11.6a1 1 0 0 0 1.55.83l8.4-5.8a1 1 0 0 0 0-1.66l-8.4-5.8A1 1 0 0 0 5 6.2z"/><rect x="16.5" y="5" width="2.5" height="14" rx="1"/></symbol>
@@ -77,6 +78,9 @@
           <button role="tab" id="tab-add" aria-controls="panel-add" aria-selected="false">
             <svg class="i" aria-hidden="true"><use href="#i-search"/></svg><span>Find songs</span>
           </button>
+          <button role="tab" id="tab-watchlist" aria-controls="panel-watchlist" aria-selected="false">
+            <svg class="i" aria-hidden="true"><use href="#i-video"/></svg><span>Watchlist</span>
+          </button>
           <button role="tab" id="tab-speakers" aria-controls="panel-speakers" aria-selected="false">
             <svg class="i" aria-hidden="true"><use href="#i-speaker"/></svg><span>Speakers</span>
           </button>
@@ -103,6 +107,26 @@
           </form>
           <p id="search-status" class="meta"></p>
           <ol id="results" class="list"></ol>
+        </section>
+
+        <section id="panel-watchlist" class="panel" role="tabpanel" aria-labelledby="tab-watchlist" hidden>
+          <form id="watch-form" class="search">
+            <svg class="i search-icon" aria-hidden="true"><use href="#i-video"/></svg>
+            <input id="watch-input" type="text" inputmode="url" autocomplete="off" autocapitalize="off"
+                   placeholder="YouTube video or Shorts link" aria-label="YouTube video or Shorts link"
+                   maxlength="2048" required>
+            <button class="round accent" type="submit" aria-label="Add to watchlist" title="Add to watchlist">
+              <svg class="i" aria-hidden="true"><use href="#i-plus"/></svg>
+            </button>
+          </form>
+          <p id="watch-status" class="meta" role="status"></p>
+          <p id="watch-empty" class="empty" hidden>Paste a link above to suggest a video for the family.</p>
+          <ol id="watchlist" class="list"></ol>
+          <details id="watched" class="history" hidden>
+            <summary><svg class="i" aria-hidden="true"><use href="#i-history"/></svg>Watched <span id="watched-count"></span></summary>
+            <ol id="watched-list" class="list"></ol>
+          </details>
+          <p class="hint">Tap a video to open it on YouTube. Votes set the order. The check mark moves a video to Watched for everyone.</p>
         </section>
 
         <section id="panel-speakers" class="panel" role="tabpanel" aria-labelledby="tab-speakers" hidden>

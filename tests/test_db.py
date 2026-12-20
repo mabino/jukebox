@@ -82,5 +82,5 @@ def test_upgrade_from_v1_keeps_votes_as_upvotes(tmp_path: Path) -> None:
         "VALUES ('abcdefghijk', 'a@x', 1, 'queued')"
     )
     db.run("INSERT INTO votes (item_id, email) VALUES (1, 'a@x')")
-    assert db.migrate() == ["002_downvotes.sql"]
+    assert db.migrate() == [name for _, name, _ in migrations()[1:]]
     assert db.one("SELECT value FROM votes")["value"] == 1  # type: ignore[index]

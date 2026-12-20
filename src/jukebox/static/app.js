@@ -116,7 +116,7 @@ function button(label, onClick, cls = "btn small", iconName = "") {
 
 // ------------------------------------------------------------------ tabs
 
-const tabs = ["queue", "add", "speakers"];
+const tabs = ["queue", "add", "watchlist", "speakers"];
 function showTab(name) {
   for (const t of tabs) {
     $(`tab-${t}`).setAttribute("aria-selected", String(t === name));
@@ -187,6 +187,7 @@ function render() {
   $("queue-empty").hidden = state.queue.length > 0;
   $("queue-count").textContent = state.queue.length ? `(${state.queue.length})` : "";
 
+  renderWatchlist();
   renderSpeakers();
   speaker.sync();
   refreshResultButtons();
@@ -198,11 +199,11 @@ function statusLine() {
   return state.status_text || state.status;
 }
 
-function voter(q) {
+function voter(q, collection) {
   const box = document.createElement("div");
   box.className = "voter";
   const send = async (value) => {
-    try { await api("POST", `/api/queue/${q.item_id}/vote`, { value }); } catch (e) { toast(e.message); }
+    try { await api("POST", `/api/${collection}/${q.item_id}/vote`, { value }); } catch (e) { toast(e.message); }
   };
   const up = document.createElement("button");
   up.type = "button";
@@ -237,7 +238,7 @@ function voter(q) {
 }
 
 function queueRow(q) {
-  const actions = [voter(q)];
+  const actions = [voter(q, "queue")];
   if (q.can_remove) {
     actions.push(iconButton("close", "Remove from queue", async () => {
       await api("DELETE", `/api/queue/${q.item_id}`);
@@ -354,6 +355,69 @@ function refreshResultButtons() {
   for (const b of $("results").querySelectorAll("button[data-video-id]")) {
     if (!b.title.startsWith("Longer than")) styleAddButton(b);
   }
+}
+
+// ------------------------------------------------------------------ watchlist
+
+$("watch-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const input = $("watch-input");
+  const submit = ev.currentTarget.querySelector("button");
+  const url = input.value.trim();
+  if (!url || submit.disabled) return;
+  submit.disabled = true;
+  $("watch-status").textContent = "Looking up video…";
+  try {
+    const res = await api("POST", "/api/watchlist", { url });
+    if (input.value.trim() === url) input.value = "";
+    $("watch-status").textContent = "";
+    toast(res.already_saved ? "Already on the watchlist. You voted it up." : "Added to the watchlist!");
+  } catch (e) {
+    $("watch-status").textContent = e.message;
+  } finally {
+    submit.disabled = false;
+  }
+});
+
+function renderWatchlist() {
+  const pending = state.watchlist.filter((v) => !v.watched);
+  const watched = state.watchlist.filter((v) => v.watched);
+  $("watch-empty").hidden = pending.length > 0;
+  $("watchlist").replaceChildren(...pending.map(videoRow));
+  $("watched").hidden = !watched.length;
+  $("watched-count").textContent = `(${watched.length})`;
+  $("watched-list").replaceChildren(...watched.map(videoRow));
+}
+
+function videoRow(v) {
+  const path = `/api/watchlist/${v.item_id}`;
+  const actions = v.watched ? [] : [voter(v, "watchlist")];
+  actions.push(iconButton(v.watched ? "refresh" : "check",
+    v.watched ? "Restore to watchlist" : "Mark watched for everyone", async () => {
+      await api("POST", `${path}/watched`, { watched: !v.watched });
+    }));
+  if (v.can_remove) {
+    actions.push(iconButton("close", "Remove from watchlist", async () => {
+      await api("DELETE", path);
+    }, "icon-btn"));
+  }
+  const li = row({
+    thumbnail: v.thumbnail,
+    title: v.title,
+    meta: [v.duration_s ? fmt(v.duration_s) : "", v.channel, `added by ${v.mine ? "you" : v.added_by}`]
+      .filter(Boolean).join(" · "),
+    tags: v.is_short ? ["Short"] : [],
+    actions,
+  });
+  const link = document.createElement("a");
+  link.className = "watch-link";
+  link.href = `https://www.youtube.com/${v.is_short ? "shorts/" : "watch?v="}${v.video_id}`;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.title = `Open on YouTube — ${v.title}`;
+  link.append(li.querySelector(".thumb"), li.querySelector(".row-body"));
+  li.prepend(link);
+  return li;
 }
 
 // ------------------------------------------------------------------ history

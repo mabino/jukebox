@@ -211,6 +211,100 @@ class Jukebox:
             for r in self.db.all("SELECT email, nickname FROM users")
         }
 
+    # ------------------------------------------------------------------ watchlist
+
+    async def add_video(self, email: str, video_id: str, is_short: bool) -> dict[str, Any]:
+        """Save a link or upvote an existing suggestion without starting playback."""
+        existing = self.db.one("SELECT id FROM watchlist WHERE video_id = ?", (video_id,))
+        if existing:
+            item_id = existing["id"]
+        else:
+            info = self.known_track(video_id) or await self.yt.lookup(video_id)
+            # Another phone may have saved the same video while lookup was in flight.
+            cur = self.db.run(
+                "INSERT INTO watchlist (video_id, is_short, title, channel, duration_s, added_by) "
+                "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (video_id) DO NOTHING",
+                (video_id, is_short, info.title, info.channel, info.duration_s, email),
+            )
+            if cur.rowcount:
+                item_id = int(cur.lastrowid or 0)
+            else:
+                existing = self.db.one("SELECT id FROM watchlist WHERE video_id = ?", (video_id,))
+                assert existing is not None
+                item_id = existing["id"]
+        self.vote_video(email, item_id, 1)
+        return {"item_id": item_id, "already_saved": existing is not None}
+
+    def _watchlist_item(self, item_id: int) -> sqlite3.Row:
+        item = self.db.one("SELECT added_by, watched_at FROM watchlist WHERE id = ?", (item_id,))
+        if item is None:
+            raise JukeboxError("That video is no longer on the watchlist.", 404)
+        return item
+
+    def vote_video(self, email: str, item_id: int, value: int) -> None:
+        item = self._watchlist_item(item_id)
+        if item["watched_at"] is not None:
+            raise JukeboxError("Already watched. Restore it under Watched to vote again.", 409)
+        if value == -1 and item["added_by"] == email:
+            raise JukeboxError("You can remove your video instead of voting it down.", 409)
+        if value:
+            self.db.run(
+                "INSERT INTO watchlist_votes (item_id, email, value) VALUES (?, ?, ?) "
+                "ON CONFLICT (item_id, email) DO UPDATE SET value = excluded.value",
+                (item_id, email, value),
+            )
+        else:
+            self.db.run(
+                "DELETE FROM watchlist_votes WHERE item_id = ? AND email = ?", (item_id, email)
+            )
+        self.hub.changed()
+
+    def set_watched(self, item_id: int, watched: bool) -> None:
+        self._watchlist_item(item_id)
+        self.db.run(
+            "UPDATE watchlist SET watched_at = ? WHERE id = ?",
+            (self.clock() if watched else None, item_id),
+        )
+        self.hub.changed()
+
+    def remove_video(self, email: str, item_id: int, is_admin: bool) -> None:
+        item = self._watchlist_item(item_id)
+        if not is_admin and item["added_by"] != email:
+            raise JukeboxError("Only the person who added a video or an admin can remove it.", 403)
+        self.db.run("DELETE FROM watchlist WHERE id = ?", (item_id,))
+        self.hub.changed()
+
+    def _watchlist(self, email: str, is_admin: bool, names: dict[str, str]) -> list[dict[str, Any]]:
+        rows = self.db.all(
+            "SELECT w.*, COALESCE(SUM(v.value), 0) AS score, "
+            "COUNT(*) FILTER (WHERE v.value = 1) AS ups, "
+            "COUNT(*) FILTER (WHERE v.value = -1) AS downs, "
+            "COALESCE(MAX(v.value) FILTER (WHERE v.email = ?), 0) AS my_vote "
+            "FROM watchlist w LEFT JOIN watchlist_votes v ON v.item_id = w.id "
+            "GROUP BY w.id ORDER BY w.watched_at IS NOT NULL, w.watched_at DESC, score DESC, w.id",
+            (email,),
+        )
+        return [
+            {
+                "item_id": r["id"],
+                "video_id": r["video_id"],
+                "is_short": bool(r["is_short"]),
+                "title": r["title"],
+                "channel": r["channel"],
+                "duration_s": r["duration_s"],
+                "thumbnail": thumbnail_url(r["video_id"]),
+                "added_by": names.get(r["added_by"], display_name(r["added_by"], None)),
+                "mine": r["added_by"] == email,
+                "can_remove": is_admin or r["added_by"] == email,
+                "watched": r["watched_at"] is not None,
+                "score": r["score"],
+                "ups": r["ups"],
+                "downs": r["downs"],
+                "my_vote": r["my_vote"],
+            }
+            for r in rows
+        ]
+
     # ------------------------------------------------------------------ queue ops
 
     async def add(self, email: str, info: VideoInfo) -> dict[str, Any]:
@@ -739,6 +833,7 @@ class Jukebox:
             "paused": self.paused,
             "now": now_view,
             "queue": queue,
+            "watchlist": self._watchlist(email, is_admin, names),
             "output": output,
             "listeners": self.active_listeners(),
             "settings": {

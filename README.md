@@ -2,7 +2,8 @@
 
 A family jukebox. Everyone searches YouTube from their phone, adds songs to one
 shared queue, and votes on what plays next. The music comes out of a browser or
-any number of AirPlay speakers on the LAN, kept in sync.
+any number of AirPlay speakers on the LAN, kept in sync. A separate family
+watchlist keeps YouTube videos and Shorts for later.
 
 Inspired by [oiapeda](https://github.com/victorcarrico/oiapeda). jukebox adds
 sign-in through an SSO gateway, AirPlay output, and server-side audio, so
@@ -12,6 +13,12 @@ listeners never load YouTube's player, ads or trackers.
 
 - **Family contribution.** Search YouTube or paste any YouTube link (watch, youtu.be,
   Shorts, YouTube Music). Pick a display name; the queue shows who asked for what.
+- **Shared watchlist.** In **Watchlist**, paste a YouTube video or Shorts link and
+  tap **+**. The family can vote on what to watch next. Adding the same video
+  again upvotes it. Tap the title or thumbnail to open YouTube in a new tab.
+  The check mark moves the video to **Watched** for everyone, where anyone can
+  restore it. Only the contributor or an admin can remove it. Video suggestions
+  have no song length limit and never start audio downloads or enter Auto-DJ.
 - **Up and down votes.** Everyone gets one vote per queued song, up or down. Songs
   are ordered by score (ups minus downs), then by who asked first. Adding a song
   that's already queued votes it up. You can't vote your own request down (remove
@@ -24,7 +31,7 @@ listeners never load YouTube's player, ads or trackers.
 - **Auto-DJ.** When the queue runs dry, it replays songs the family has played
   before (never the last 25, never songs an admin excluded). A real request
   replaces a waiting Auto-DJ pick.
-- **No ads, no YouTube in the browser.** yt-dlp fetches the audio on the server
+- **Ad-free music playback.** yt-dlp fetches the audio on the server
   and Jukebox serves it. Pages load only Jukebox's own scripts and font, under a
   strict CSP.
   [SponsorBlock](https://sponsor.ajay.app) cuts the non-music intro, sponsor reads
@@ -85,7 +92,7 @@ For a full deployment behind an SSO gateway with OwnTone on a LAN macvlan, see
 
 | Who | Can |
 | --- | --- |
-| Anyone the gateway lets in | search, add, vote, vote to skip, skip/remove their own songs, set a display name |
+| Anyone the gateway lets in | search, add, vote, vote to skip, skip/remove their own songs, set a display name, suggest videos, mark watched, restore videos, remove their own suggestions |
 | Admins (`X-Auth-Roles` contains `admin`, or listed in `JUKEBOX_ADMIN_EMAILS`) | pause/play, skip or remove anything, choose browser vs AirPlay and which speakers, volumes, PINs, Auto-DJ settings, be the browser speaker |
 
 ## When YouTube pushes back
