@@ -2,7 +2,7 @@
 FROM denoland/deno:bin-2.9.9 AS deno
 FROM ghcr.io/astral-sh/uv:0.13.10 AS uv
 
-FROM python:3.14.11-slim-trixie
+FROM python:3.15-slim-trixie
 # ffmpeg: audio remux/transcode + SponsorBlock cuts. deno: yt-dlp's YouTube challenge solver.
 RUN apt-get update \
  && apt-get install -y --no-install-recommends ffmpeg ca-certificates \
